@@ -1,0 +1,27 @@
+@media(min-width:1250px){
+  .with-copies .shell{grid-template-columns:224px minmax(0,1fr) 310px}
+  .wide.with-copies .shell{grid-template-columns:minmax(0,1fr) 310px}
+}
+#copyPanel{padding:14px;min-height:0;overflow:auto;overscroll-behavior:contain;font-size:13px}
+#copyPanel h2{margin:0}
+#copyPanel label{font-weight:600}
+#copyPanel p{margin:8px 0}
+#copyPanel button{padding:6px 9px;font-size:13px}
+#copyPanel .copy-target{display:grid;gap:4px;background:#f5f6ff;color:#393879;padding:10px;border-radius:9px;margin:12px 0}
+#copyPanel .section{margin:14px 0;border-top:1px solid var(--stroke);padding-top:10px}
+#copyPanel select,#copyPanel input:not([type=checkbox]),#arm,#bind{width:100%;margin-top:6px}
+#copyPanel select{padding-inline:5px}
+#copyPanel #attachTrial{margin:10px 0;font-weight:400}
+#copyPanel .book{overflow-wrap:anywhere}
+#attachTrial:not([hidden]){display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px}
+#withTrial{width:16px;accent-color:var(--blue)}
+.book button{font-size:13px;padding:6px 9px;margin:3px 4px 0 0}
+#bookmarks{display:grid;gap:7px;margin-top:10px}
+.book{background:#f7f8fe;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.book .quiet{padding:3px 5px;font-size:12px}
+.book p{font-size:13px;margin:0 0 2px}
+.book strong{font-size:13px;color:var(--blue)}
+.warning{color:#a55313;font-size:12px}
+@media(max-width:1249px){
+  #copyPanel:not([hidden]){position:fixed;z-index:8;right:12px;top:76px;bottom:14px;width:min(320px,calc(100vw - 24px));box-shadow:0 12px 44px #272f6629}
+}

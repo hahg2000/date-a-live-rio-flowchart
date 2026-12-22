@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect fill='%235552bd' width='32' height='32' rx='9'/%3E%3Cpath fill='none' stroke='white' stroke-width='3' d='M16 6V15M7 25V15H25V25'/%3E%3C/svg%3E">
+<title>约战 · 分支手册</title>
+<style>
+:root{--ink:#212747;--sub:#626a88;--blue:#4e4dc3;--soft:#f0f0ff;--stroke:#dfe3f2;--wire:#aaaee1;--green:#127668;--rose:#b5416d;--shadow:0 8px 30px #3a43820a}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif;background:#f5f6fc}
+button,input,select{font:inherit;color:inherit;max-width:100%}
+button,select,summary{cursor:pointer}
+button{border:1px solid var(--stroke);background:white;border-radius:10px;padding:8px 12px;transition:background .12s,border-color .12s}
+button:hover{background:var(--soft);border-color:var(--wire)}
+:focus-visible{outline:3px solid #ea779e;outline-offset:2px}
+input,select{border:1px solid var(--stroke);border-radius:9px;padding:10px;background:white;width:100%;min-width:0}
+button.primary{background:var(--blue);color:white;border-color:transparent;font-weight:600}
+button.primary:hover{background:#39369a}
+button.quiet{background:none;border-color:transparent;color:var(--blue)}
+button.quiet:hover{background:var(--soft)}
+button:disabled{opacity:.55;cursor:default}
+button.current{background:var(--soft);color:var(--blue);font-weight:600;border-color:#cbc9ff}
+h1,h2,h3,p{margin:0}
+h1{font-size:19px;letter-spacing:1px}
+h2{font-size:17px}
+h3{font-size:15px}
+small,.muted{color:var(--sub);font-size:12px}
+header{background:white;border-bottom:1px solid var(--stroke)}
+.bar,.shell,footer{max-width:1520px;margin:auto;padding:18px 3vw}
+.bar,.row,.brand,.tabs{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar{justify-content:space-between}
+.brand{gap:12px}
+.mark{width:34px;height:34px;background:linear-gradient(145deg,#7779e0,#423da6);border-radius:11px;display:grid;place-items:center;color:white}
+.tabs{gap:4px;padding:4px;background:#f0f2fa;border-radius:12px}
+.tabs button{border:0;font-weight:600;color:var(--sub);padding:8px clamp(8px,1.6vw,24px);background:none}
+.tabs .current{background:white;color:var(--blue);box-shadow:0 2px 6px #3a438212}
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr) 288px;gap:18px;align-items:start;padding-top:24px}
+.panel{background:white;border:1px solid var(--stroke);border-radius:18px;box-shadow:var(--shadow);min-width:0}
+.side{padding:16px}
+.between{justify-content:space-between}
+.side h2{margin-bottom:12px}
+.side .row h2{margin:0}
+.side input{font-size:13px}
+.side .tabs{margin:10px 0}
+.side .tabs button{font-size:13px;flex:1;padding:6px}
+#toc{max-height:calc(100vh - 302px);min-height:260px;overflow:auto;scrollbar-width:thin;scrollbar-color:#c7cae5 transparent}
+summary{font-weight:600;padding:10px 0}
+summary::marker{color:var(--wire)}
+summary small{float:right;font-weight:400;padding-top:2px}
+#toc button{display:flex;gap:7px;align-items:center;text-align:left;width:100%;font-size:13px;border-color:transparent;padding:7px}
+#toc button.current{border-color:#d6d6fe}
+.symbol{color:var(--blue);font-weight:600;flex:none}
+.status{margin-left:auto;color:var(--green);font-size:12px;white-space:nowrap}
+.pink{color:var(--rose)}
+.toggle{display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--sub);font-size:13px}
+.toggle input{width:16px;height:16px;accent-color:var(--blue)}
+#notice{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#272c52;color:white;padding:11px 22px;border-radius:12px;z-index:2;max-width:90vw;width:max-content}
+#notice:empty{display:none}
+footer{padding-top:0;color:var(--sub);font-size:12px}
+footer button{font-size:12px}
+[hidden]{display:none!important}
+@media(max-width:740px){.bar .tabs button{font-size:13px;padding-inline:8px}}
+/*assistant.css*/
+/*atlas.css*/
+/*play.css*/
+/*locations.css*/
+</style>
+<style id="statusStyles">
+/*status.css*/
+</style>
+<header>
+  <div class="bar">
+    <div class="brand"><div class="mark"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v5M5 18v-5a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v5" stroke="currentColor" fill="none" stroke-width="1.6"/><g fill="currentColor"><path d="M12 0l4 4-4 4-4-4zM5 15l4 4-4 4-4-4zM19 15l4 4-4 4-4-4z"/></g></svg></div><h1>约战 · 分支手册</h1></div>
+    <nav class="tabs" id="games" aria-label="切换作品"></nav>
+    <div class="row"><span id="modeLabel" class="muted">本地手册 · 存档只读</span><a class="startGame" href="steam://rungameid/1047440">启动游戏</a><button id="wide">放大画布</button></div>
+  </div>
+</header>
+<main class="shell">
+  <aside class="panel side tocpanel">
+    <div class="row between" style="margin-bottom:13px"><h2>分支目录</h2><small id="count"></small></div>
+    <input type="search" id="query" aria-label="搜索当前作品" placeholder="搜角色、地点、选项或备注">
+    <div class="tabs" id="filter"></div>
+    <nav id="toc" aria-label="章节和分支"></nav>
+  </aside>
+  <section class="panel chart">
+    <div class="tools row between">
+      <div class="tabs" id="levels">
+        <button id="overview">路线总览</button><button id="expanded">全部节点</button>
+      </div>
+      <div class="row zoomset">
+        <select id="actor" aria-label="突出显示角色事件"></select>
+        <button id="minus" aria-label="缩小">−</button>
+        <output id="scale">100%</output>
+        <button id="plus" aria-label="放大">＋</button>
+        <button id="fit">看全图</button>
+        <button id="center">定位</button>
+      </div>
+    </div>
+    <div class="runbar">
+      <nav id="views" aria-label="工作区">
+        <a href="#guide">流程图</a>
+        <a href="#trial">路线推演</a>
+        <!--assistant-link-->
+      </nav>
+      <div class="row" id="saveActions">
+        <label class="toggle"><input type="checkbox" id="spoiler">隐藏未走过</label>
+        <button id="latestSave" hidden></button>
+        <button id="toggleStatus" aria-expanded="false" aria-controls="saveStatus" hidden>存档状态</button>
+        <button id="saveList">本机存档</button>
+        <!--assistant-toggle-->
+      </div>
+    </div>
+    <section id="trialPanel" class="trial" aria-label="本轮推演" hidden>
+      <div class="row">
+        <b>本轮推演</b>
+        <select id="round" aria-label="模拟周目"><option value="0">首轮</option><option value="1">后续 · 狂三和琴里开放</option><option value="2">后续 · 凛祢也已开放</option></select>
+        <button id="explain">分数说明</button>
+        <button id="undo">撤回</button>
+        <button id="restart">清空本轮</button>
+      </div>
+      <div id="possible"></div>
+      <div id="feedback"></div>
+      <div id="runtext" aria-live="polite"></div>
+    </section>
+    <div id="stage" tabindex="0" aria-label="剧情流程图，可拖动平移、滚轮缩放、方向键移动">
+      <div id="world"></div>
+    </div>
+    <div class="chartfoot row between">
+      <div class="row keys"><span id="legend"></span><span class="badkey">◆ 风险</span></div>
+      <span id="charttip">拖动平移 · 滚轮上下移动 · Ctrl + 滚轮缩放</span>
+    </div>
+  </section>
+  <!--assistant-panel-->
+  <aside class="panel" id="saveStatus" aria-labelledby="statusTitle" hidden>
+    <div class="row between"><h2 id="statusTitle">存档状态</h2><button id="hideStatus" class="quiet" aria-label="收起存档状态">收起 ×</button></div>
+    <select id="statusSlot" aria-label="选择要查看的存档"></select>
+    <div class="row export-tools">
+      <button id="saveStatusImage" title="保存所选存档的完整滚动区域为 PNG">保存长图</button>
+      <button id="printStatus" title="只打印所选存档，可在打印窗口选择另存为 PDF">打印 / PDF</button>
+      <label title="取消勾选时按面板当前的展开状态导出"><input type="checkbox" id="exportDetails" checked>全部明细</label>
+    </div>
+    <div id="statusBody"></div>
+  </aside>
+</main>
+<dialog id="previewDialog" aria-labelledby="previewTitle">
+  <form method="dialog" class="row between"><h2 id="previewTitle">存档预览</h2><button>关闭　×</button></form>
+  <p id="previewTime"></p>
+  <h3 id="previewNode"></h3>
+  <pre id="previewBody"></pre>
+  <p id="previewInfo" class="muted"></p>
+  <button id="previewLocate" class="primary">在流程图中定位</button>
+</dialog>
+<dialog id="saveOverview" aria-labelledby="saveListTitle">
+  <form method="dialog" class="row between"><h2 id="saveListTitle">本机存档</h2><button>关闭　×</button></form>
+  <p id="saveSummary" class="muted" role="status"></p>
+  <div id="saveRows"></div>
+  <p class="muted" id="saveSource"></p>
+</dialog>
+<dialog id="pointsHelp">
+  <form method="dialog" class="row between"><h2>选项旁的数字怎么算？</h2><button>关闭　×</button></form>
+  <p><b>+2</b> 给对应角色加 2 分，<b>−1</b> 减 1 分，<b>0</b> 表示这次计分不变。没有标数字时，仍可能改变剧情。</p>
+  <p>推演栏角色旁显示本轮推算的累计分。它类似好感度，用于判断路线机会。分数来自剧情脚本和你在图上的选择，不代表游戏实时进度。</p>
+  <p><b>凛祢乌托邦</b>　前三天各角色的分数会影响 6 月 29 日的候选人。分数高仍要接上 29、30 日的关键约会，避开坏结局。常规个人线最后的来电还会分出好结局和 FLAG END。</p>
+  <p><b>或守安装</b>　入线分须大于 2。个人线的结局分另计，四糸乃和八舞须大于 2，其余五人须大于 3。八舞两姐妹只计当前选择的一边。</p>
+  <p><b>凛绪轮回</b>　最终选 B 后先判断 Prm[523] &gt; 3，再判断 Prm[522] &gt; 1。路线推演沿用攻略组合，存档状态按剧本原始数值判断。</p>
+  <small>资料不完整、并列和特殊周目的判定以游戏为准。</small>
+</dialog>
+<footer class="row between">
+    <span id="storage">备注与走过标记保存在当前浏览器。</span>
+    <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=1813148351" target="_blank" rel="noreferrer">结局参考 · Steam 中文攻略 ↗</a>
+  <div class="row"><button id="export">导出记录</button><button id="import">导入记录</button></div>
+</footer>
+<input type="file" id="records" hidden accept=".json">
+<div id="notice" role="status"></div>
+<script>
+"use strict";
+const data=/*DATA*/;
+let assistant=null, view='guide';
+const $=id=>document.getElementById(id), nodes=data.nodes, lookup=new Map(nodes.map(n=>[n.id,n]));
+const titles=['','凛祢乌托邦','或守安装','凛绪轮回'], key='dal-guide-1';
+const saveName=/^Game_\d{3}\.dat$/i, initial='1st/start01#0';
+let current=initial, marks=new Set(), books=[], spoiler=false, onlyBooks=false, slots=data.saves, notes=new Map();
+let timer, asOf='生成于 '+data.stamp, shown=new Set();
+function el(tag,cls='',text=''){
+  const e=document.createElement(tag); e.className=cls; e.textContent=text; return e;
+}
+function button(text,cls,click){
+  const e=el('button',cls,text);e.onclick=click;return e;
+}
+function notify(text){
+  const box=$('notice');
+  box.textContent=text;clearTimeout(timer);timer=setTimeout(()=>box.textContent='',4000);
+}
+function snapshot(){return {version:1,current,marks:[...marks],books,spoiler,notes:[...notes]}}
+function persist(){
+  try{localStorage.setItem(key,JSON.stringify(snapshot()));return true}
+  catch{$('storage').textContent='浏览器未允许本地保存，关闭前请导出记录。';return false}
+}
+function restore(x,merge){
+  if(x?.version!==1||!Array.isArray(x.marks)||!Array.isArray(x.books)) throw Error();
+  const valid=new Set(nodes.flatMap(n=>n.items.map((_,i)=>n.id+':'+i)));
+  const validBooks=x.books.filter(b=>b&&lookup.has(b.id)&&saveName.test(b.name)&&
+    typeof b.name==='string'&&Number.isSafeInteger(b.time)&&b.time>0&&typeof b.note==='string');
+  if(x.marks.some(k=>!valid.has(k))||validBooks.length!==x.books.length) throw Error();
+  const incoming=x.notes??[];
+  if(!Array.isArray(incoming)||incoming.some(v=>!Array.isArray(v)||v.length!==2||
+    typeof v[0]!=='string'||typeof v[1]!=='string'))throw Error();
+  if(!merge){marks.clear();notes.clear();books=[];current=lookup.has(x.current)?x.current:initial;spoiler=!!x.spoiler}
+  for(const [id,note] of incoming)if(!notes.has(id))notes.set(id,note);
+  for(const k of x.marks)marks.add(k);
+  for(const b of validBooks)if(!books.some(v=>v.id===b.id&&v.name===b.name&&v.time===b.time))
+    books.push({id:b.id,name:b.name,time:b.time,note:b.note.slice(0,48),
+      savedAt:typeof b.savedAt==='string'&&/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(b.savedAt)?b.savedAt:null});
+}
+try{const raw=localStorage.getItem(key);if(raw)restore(JSON.parse(raw),false)}
+catch{$('storage').textContent='未能读取旧记录，请保留导出副本。'}
+const saved=id=>books.filter(b=>b.id===id).concat(assistant?.copiesFor(id)||[]);
+const progress=n=>n.items.filter((_,i)=>marks.has(n.id+':'+i)).length;
+const selected=()=>lookup.get(current);
+function renderList(){
+  const game=selected().game, q=$('query').value.trim().toLowerCase();
+  const list=nodes.filter(n=>n.game===game);
+  $('count').textContent=list.filter(n=>!n.map&&!n.scene).length+' 组选项';
+  const groups=new Map(), toc=$('toc'),oldScroll=toc.scrollTop;
+  const opened=[...toc.querySelectorAll('details[open]')].map(e=>e.dataset.label);
+  for(const n of list){
+    const previews=locationsFor(n.id);
+    if(onlyBooks&&!saved(n.id).length&&!previews.length)continue;
+    if(q&&![nodeName(n),n.title,n.chapter,...n.items.map(v=>v.text),
+      ...saved(n.id).filter(b=>b.copyId||!previews.some(r=>r.file===b.name&&r.mtime_ms===b.time)).map(b=>b.note),
+      ...previews.flatMap(r=>[r.preview,noteFor(r)])]
+        .some(v=>v.toLowerCase().includes(q)))continue;
+    if(!groups.has(n.chapter))groups.set(n.chapter,[]);
+    groups.get(n.chapter).push(n);
+  }
+  $('filter').replaceChildren(...['全部',assistant?'存档与副本':'有存档'].map((label,i)=>button(label,onlyBooks===!!i?'current':'',()=>{
+    onlyBooks=!!i;renderList()
+  })));
+  toc.replaceChildren();
+  for(const [label,arr] of groups){
+    const group=el('details'), summary=el('summary','',label);
+    group.dataset.label=label;
+    group.open=!!q||onlyBooks||selected().chapter===label||opened.includes(label);
+    summary.append(el('small','',String(arr.length)));group.append(summary);
+    for(const n of arr){
+      const b=button('',n.id===current?'current':'',()=>jumpOnAtlas(n.id)), done=progress(n);
+      b.append(el('span','symbol',n.map?'◇':'⑂'),el('span','',nodeName(n)));
+      if(n.id===current)b.setAttribute('aria-current','location');
+      const refs=locationsFor(n.id);
+      if(refs.length){
+        const active=refs.includes(activeSave()), label=slotLabel(active?activeSave():refs[0]);
+        b.append(el('span','status toc-slot'+(active?' selected':''),label+(refs.length>1?' +'+(refs.length-1):'')))
+      }else if(saved(n.id).length)b.append(el('span','status pink',assistant?.copiesFor(n.id).length?'副本':'书签'));
+      else if(done)b.append(el('span','status',done+'/'+n.items.length));
+      group.append(b)
+    }
+    toc.append(group);
+  }
+  if(!groups.size)toc.append(el('p','muted',q?'本作品内没有匹配项。':'本作品还没有关联存档。'));
+  toc.scrollTop=oldScroll;
+  const c=toc.querySelector('.current');
+  if(c&&!q){
+    const r=c.getBoundingClientRect(),p=toc.getBoundingClientRect();
+    if(r.top<p.top||r.bottom>p.bottom)toc.scrollTop+=r.top-p.top-p.height/3;
+  }
+}
+function stamp(t){
+  const d=new Date(t), p=x=>String(x).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+[d.getHours(),d.getMinutes(),d.getSeconds()].map(p).join(':');
+}
+function render(){
+  $('games').replaceChildren(...[1,2,3].map(i=>button(titles[i],selected().game===i?'current':'',()=>{
+    if(i===selected().game)return;
+    $('toc').replaceChildren();current=nodes.find(n=>n.game===i).id;
+    onlyBooks=false;$('query').value='';shown.clear();
+    if(view!=='trial')persist();
+    render()
+  })));
+  renderList();drawAtlas()
+}
+$('query').oninput=renderList;
+$('spoiler').checked=spoiler;
+$('spoiler').onchange=e=>{spoiler=e.target.checked;shown.clear();persist();decorate()};
+$('export').onclick=()=>{
+  const a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({...snapshot(),trial:runSnapshot()})],{type:'application/json'}));
+  a.download='约战备注与标记.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+};
+$('import').onclick=()=>$('records').click();
+$('records').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const info=JSON.parse(await f.text());
+    restore(info,true);
+    if(info.trial)for(const g of [1,2,3]){
+      if(![...answers.keys()].some(id=>lookup.get(id).game===g)&&![...sidePicks].some(k=>sideGame(k)===g))
+        restoreTrial(g,info.trial,false)
+    }
+    persist();render();renderStatus();notify('已合并备注、书签和进度，已有推演优先保留。')
+  }
+  catch{notify('无法识别这份记录，原有标记已保留。')}
+  e.target.value=''
+};
+/*atlas.js*/
+/*play.js*/
+/*trial.js*/
+/*locations.js*/
+/*save_list.js*/
+/*status.js*/
+/*status_export.js*/
+/*bridge.js*/
+/*views.js*/
+switchView();
+startLocations();
+</script>
+</html>

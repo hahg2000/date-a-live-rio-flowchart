@@ -1,0 +1,28 @@
+/* The chart shows one position. The directory keeps the complete slot index. */
+#latestSave,.toc-slot.selected,.save-position{
+  color:#924611;background:#fff1cc;border-color:#e7bd6a;font-weight:700
+}
+#latestSave::before{content:'';display:inline-block;width:7px;height:7px;background:#d88220;border-radius:50%;margin-right:5px}
+#latestSave:hover{background:#ffe4ab}
+.toc-slot{font-weight:700;font-size:12px;border-radius:7px;background:#e0f5f1;color:#07695c;padding:2px 6px;font-variant-numeric:tabular-nums}
+.responses:empty{display:none}
+.scene-card .in-head{border-radius:11px}
+.save-position{position:absolute;top:-33px;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:4px 9px;font-size:13px;line-height:18px;border:1px solid #ebbc69;border-radius:8px;box-shadow:0 2px 6px #75400013;font-variant-numeric:tabular-nums}
+.save-position:hover{background:#ffe4ab;border-color:#e7bd6a}
+.save-position.at-start{top:auto;bottom:-33px}
+.save-position .latest-tag{background:#9a4d11;color:white;font-size:11px;line-height:16px;padding:1px 4px;border-radius:4px}
+.summary-chip{top:-9px;left:auto;right:-8px;transform:none;line-height:15px;padding:2px 6px;font-size:12px}
+#world .flowbox.current-save,#world .flowbox.inlinebox.current-save{box-shadow:0 0 0 3px #ec9b30,0 0 0 7px #ffc7654d,0 6px 16px #b36b1424;z-index:2;opacity:1}
+#previewDialog{width:min(445px,93vw);padding:20px 22px 22px;border:1px solid var(--stroke);border-radius:18px;color:var(--ink);max-height:90dvh}
+#previewDialog::backdrop{background:#161e4559;backdrop-filter:blur(2px)}
+#previewTime{margin:5px 0 18px;color:var(--sub);font-variant-numeric:tabular-nums;font-size:13px}
+#previewBody{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.65 "Microsoft YaHei UI",sans-serif;padding:15px 18px;margin:12px 0;background:#f6f6ff;border-radius:12px;border-left:3px solid var(--blue)}
+#previewInfo{overflow-wrap:anywhere}
+#previewLocate{margin-top:16px;width:100%}
+#saveRows .saveRow button.peek{background:#f7f7ff;border-color:#dce0fa;color:var(--blue);padding-inline:9px}
+.saveRow>div{min-width:0}
+#saveRows .saveRow button{max-width:100%;overflow-wrap:anywhere}
+#saveRows .saveRow .save-mismatch{color:#a55315}
+.saveRow .slot-links{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+#saveRows .slot-links button{margin:0}
+.slot-links small{flex-basis:100%}

@@ -1,0 +1,609 @@
+// The overview groups events by day. The expanded atlas addresses the original
+// menu IDs directly so that existing bookmarks and choices stay unchanged.
+const actors=['十香','折纸','四糸乃','狂三','琴里','八舞','美九','凛祢','或守'];
+const tones=['#6742b5','#24609b','#107266','#a1364e','#a65413','#915026','#8a418f','#a33571','#007477'];
+const firstCast=actors.slice(0,5), secondCast=actors.slice(0,7);
+const codes=['TOUKA','ORIGAMI','YOSHINO','KURUMI','KOTORI'];
+const id1=(s,j=0)=>'1st/'+s+'#'+j, id2=(s,j=0)=>'2nd/'+s+'#'+j, id3=(s,j=0)=>'3rd/'+s+'#'+j;
+const firstMap=(day,no)=>id1('day0'+day+'_mp'+no);
+const secondMaps=['010_02_99','015_02_99','020_03_99','023_02_99'].map(s=>id2(s));
+const byGame=g=>nodes.filter(n=>n.game===g);
+const earlyEnds={
+  day01_RINNE2:[0],day02_TOUKA1:[0],day03_01c2:[1],day04_TOUKA1:[2],
+  day04_TOUKA2:[1],day05_ORIGAMI2:[0],day05_TOUKA3:[1],day05_ORIGAMI3:[1],
+  day05_YOSHINO3:[2],day05_KOTORI3:[2],day05_KURUMI3:[0,1],
+  day03_RINNE1:[0],day05_RINNE1:[0],day06_RINNE1b:[0]
+};
+// Examples from the Steam walkthrough. Results can also depend on earlier choices.
+const goodExamples={
+  '601_13_01#0':0,'601_14_01#0':0,'602_13_02#1':0,'602_14_02#0':0,
+  '603_13_03#0':1,'603_14_03#0':1,'604_33_04#0':1,'604_34_04#0':1,
+  '605_14_05#0':0,'606_13_50#1':0,'606_13_23#0':0,'607_14_24#0':0
+};
+const specific={
+  'day03_01b':'探望或上学','day03_01c2':'午餐选择','day02_01a':'加油对象','day04_03':'同行对象',
+  'day03_YOSHINO0':'四糸乃 · 调查','day03_KURUMI3':'狂三 · 邀约',
+  '013_05_90':'对话对象','016_03_00':'帮忙对象','018_01_00':'班级选择','019_02_91':'向谁求助 A',
+  '019_02_92':'向谁求助 B','023_02_00':'合唱对象','606_20_00':'八舞 · 回想选择',
+  '901_01_01':'上学前的对话','902_03_01':'约会后对话','903_02_01':'第三次选择','904_02_01':'最终选择'
+};
+const stem=n=>n.id.slice(4).split('#')[0];
+function nodeName(n){
+  if(stem(n)==='903_01_01')return n.id.endsWith('#0')?'第一次选择':'第二次选择';
+  if(stem(n)==='606_13_23')return '八舞 · 夕弦';
+  if(stem(n)==='606_13_50')return n.id.endsWith('#0')?'八舞 · 两人之间':'八舞 · 耶俱矢';
+  return specific[stem(n)]||n.title;
+}
+function consequence(n,i){
+  const s=stem(n);
+  if(n.game===1){
+    if(earlyEnds[s]?.includes(i))return s==='day04_TOUKA2'?'可能进入坏结局 · 取决于此前选择':'坏结局';
+    if(/^day07_/.test(s))return i?'角色好结局':'FLAG END · 解锁条件之一';
+    if(s==='day04_03')return '同行剧情 · '+['十香','四糸乃','琴里','折纸','狂三'][i];
+    if(s==='day06_RINNE1b')return '凛祢真结局';
+  }
+  if(n.game===2){
+    if(n.items[i].endingPoint!==undefined)return '结局 +'+n.items[i].endingPoint;
+    const good=goodExamples[n.id.slice(4)];
+    if(good!==undefined&&i<2)return good===i?'好结局走法示例':'普通结局走法示例';
+    if(s==='608_11_21')return i?'回到共通线':'进入或守线';
+    if(s==='606_13_50'&&n.id.endsWith('#0'))return i?'夕弦线':'耶俱矢线';
+  }
+  if(n.game===3){
+    if(s==='903_02_01')return i?'坏结局':'进入第 4 天';
+    if(s==='904_02_01')return i?'结合第 3 天选择分流':'满足前置条件可达真结局';
+  }
+  return '';
+}
+let full=true,plan=null,zoom=1,dx=0,dy=0,autoView=true;
+const stage=$('stage'),world=$('world');
+const svgNS='http://www.w3.org/2000/svg';
+function diagram(w,h){
+  const items=[],paths=[];
+  function box(x,y,title,sub='',kind='',ids=[],width=154,height=50,who=''){
+    if(typeof ids==='string')ids=[ids];
+    ids=[...new Set(ids)];
+    for(const id of ids)if(!lookup.has(id))throw Error('未找到节点 '+id);
+    const item={x,y,title,sub,kind,ids,width,height,who};
+    items.push(item);return item;
+  }
+  function label(x,y,text,sub='',kind=''){return box(x,y,text,sub,'label '+kind,[],x===64?104:Math.max(145,text.length*17),sub?42:23)}
+  function band(x,y,width,height){box(x,y,'','','band',[],width,height)}
+  function link(a,b,style='',who='',side=false){
+    let x=a.x,y=a.y+a.height/2,X=b.x,Y=b.y-b.height/2;
+    let d;
+    if(side){
+      const sign=Math.sign(X-x);
+      x+=sign*a.width/2;X-=sign*b.width/2;y=a.y;Y=b.y;
+      d='M'+x+' '+y+'H'+X;
+    }else if(x===X)d='M'+x+' '+y+'V'+Y;
+    else{
+      const mid=(y+Y)/2, r=Math.min(10,Math.abs(Y-y)/2,Math.abs(X-x)/2), dir=Math.sign(X-x);
+      d='M'+x+' '+y+'V'+(mid-r)+'Q'+x+' '+mid+' '+(x+dir*r)+' '+mid+'H'+(X-dir*r)+'Q'+X+' '+mid+' '+X+' '+(mid+r)+'V'+Y
+    }
+    paths.push({a,b,d,style,who,side})
+  }
+  function split(a,row,style=''){for(const b of row)link(a,b,style,b.who)}
+  function join(row,b,style=''){for(const a of row)link(a,b,style,a.who)}
+  function date(y,d,sub=''){label(64,y,d,sub,'date')}
+  function role(x,y,name,sub,ids,width=148,title=name){
+    return box(x,y,title,sub,'role',ids,width,49,name)
+  }
+  function middle(y,text,ids=[],sub='',type='hub',x=530,width=222){
+    return box(x,y,text,sub,type,ids,width,sub?50:36);
+  }
+  function end(x,y,t,sub,good,id,w,who){
+    return box(x,y,t,sub,'tiny '+good,id,w,sub?43:32,who)
+  }
+  return {w,h,items,paths,box,link,label,date,split,join,role,middle,end,band};
+}
+function mapEvents(map,who){
+  return lookup.get(map).items.filter(v=>v.text.endsWith(' · '+who))
+}
+function eventMenus(map,who){
+  return mapEvents(map,who).flatMap(v=>{
+    if(!v.to)return [];
+    const n=lookup.get(v.to);
+    return nodes.filter(k=>stem(k)===stem(n)&&k.game===n.game).map(k=>k.id)
+  })
+}
+function firstAtlas(detail){
+  const g=diagram(1200,0),{date,role,middle,box,link,label,split,join,end,band}=g;
+  const xs=[194,362,530,698,866],special=1070;
+  const rinne=(y,t,s,ids)=>box(special,y,t,s,'special',ids,185,50,'凛祢');
+  const branch=(y,head,ids,sub='')=>middle(y,head,ids,sub,'choice');
+  let y=38;
+  date(y,'序章','共通线');
+  let prev=middle(y,'序章 · 开始游戏',detail?id1('start01'):[id1('start01'),id1('start02')]);
+  label(845,y,'首轮可攻略','十香 / 折纸 / 四糸乃');
+  label(special,y,'后续周目','狂三 / 琴里 / 凛祢');
+  if(detail){
+    const talk=branch(y+=70,'序章对话',id1('start02'),'继续序章时出现');
+    link(prev,talk,'conditional');prev=talk;
+  }
+  let side;
+  for(let d=1;d<=4;d++){
+    const maps=[firstMap(d,1),firstMap(d,2)];
+    const who=d<=2?firstCast.concat('凛祢'):firstCast;
+    let intro;
+    if(d===1)intro=detail?null:prev;
+    if(d===2){
+      const shared=middle(y+=detail?82:72,'6 月 26 日 · 共通剧情','1st/day01_02#scene','地图 2 后','scene-card');
+      join(prev,shared);prev=shared
+    }
+    if(d===2||d===3){
+      const ids=d===2?[id1('day02_01a')]:[id1('day03_01b'),id1('day03_YOSHINO0'),id1('day03_01c2')];
+      intro=branch(y+=detail?86:68,d===2?'共通 · 加油对象':'共通 · 探望与午餐',detail?ids[0]:ids);
+      if(Array.isArray(prev))join(prev,intro);else link(prev,intro);
+      if(d===3&&detail){
+        const extra=role(251,y+=80,'四糸乃','探望后的调查',ids[1]);
+        link(intro,extra,'conditional');
+        const lunch=branch(y+=74,'午餐选择',ids[2]);
+        link(intro,lunch,'conditional');link(extra,lunch,'conditional');intro=lunch
+      }
+      prev=intro;
+      if(d===2){
+        const source=lookup.get(ids[0]);
+        y+=detail?86:78;
+        const visits=source.items.map((option,j)=>{
+          const dest=lookup.get(option.to);
+          return box(336+j*194,y,String.fromCharCode(65+j)+' · '+dest.title,
+            '','role scene-card',[dest.id],176,49,['十香','折纸','凛祢'][j])
+        });
+        split(intro,visits);
+        prev=middle(y+=detail?80:65,'加油后汇合','1st/day02_01b#scene','','scene-card');
+        join(visits,prev);
+      }
+    }
+    if(d===4&&!detail){
+      const j=middle(y+=59,'约会事件汇合',[],'','ghost',530,150);
+      join(prev,j);prev=j;
+    }
+    const rowAt=detail?2:1;
+    for(let i=0;i<rowAt;i++){
+      const map=maps[i];
+      if(detail){
+        const gate=middle(y+=83,'地图 '+(i+1)+' · 选择地点',map,'含支线地点，点击查看');
+        if(Array.isArray(prev))join(prev,gate);else link(prev,gate);
+        prev=gate;
+      }
+      const collection=detail?[map]:maps;
+      y+=detail?84:68;
+      if(!detail||!i)date(y-14,'6 / '+(25+d));
+      if(!detail)box(64,y+16,'两张地图','','choice tiny',maps,96,27);
+      else label(64,y+16,'地图 '+(i+1));
+      const row=[];
+      for(const [col,a] of who.entries()){
+        const places=collection.flatMap(k=>mapEvents(k,a).map(v=>v.text.split(' · ')[0]));
+        if(!places.length)continue;
+        const ids=collection.flatMap(k=>eventMenus(k,a));
+        const refs=collection.filter(k=>mapEvents(k,a).length);
+        if(d===3&&a==='狂三'&&!detail)ids.push(id1('day03_KURUMI3'));
+        const text=[...new Set(places)].join(' / ').replace('物理准备室 / 校门口 / 高台','物理准备室等 3 处');
+        const refsForBox=detail&&ids.length>1?ids.slice(0,1):ids;
+        const p=role(xs[col]??special,y,a,text,refsForBox.length?refsForBox:refs,152);
+        if(d===4)p.check='rank'+col;
+        if(text.length>10)p.kind+=' long';
+        if(!ids.length)p.kind+=' place';
+        row.push(p);
+      }
+      split(prev,row);prev=row;
+      if(d===2&&i===rowAt-1)side=row.find(a=>a.who==='凛祢');
+      if(detail&&d===3){
+        y+=78;
+        const follow=i?role(xs[0],y,'十香','荡秋千后',id1('day03_TOUKA2',1)):
+          role(xs[1],y,'折纸','出声叫她后',id1('day03_ORIGAMI1',1));
+        const merge=middle(y,i?'日末汇合':'其他分支',[],'','ghost',530,140);
+        join(row,merge);link(row.find(p=>p.who===follow.who),follow,'conditional');
+        prev=[merge,follow];
+        if(i){
+          const invite=role(xs[4],y,'狂三','邀约 · 条件事件',id1('day03_KURUMI3'));
+          link(row.find(a=>a.who==='狂三'),invite,'conditional');prev.push(invite)
+        }
+      }
+    }
+  }
+  const choice=middle(y+=detail?95:72,'◇ 同行对象 · 仍可分流',id1('day04_03'),'候选人受前期约会影响','gate',530,265);
+  join(prev,choice);date(y,'6 / 29','路线选择');
+  const early=side.y+(detail?210:107);
+  const r1=rinne(early,'凛祢线 · 6 / 28','五人双结局后重新开始',id1('day03_RINNE1'));
+  r1.check='rinne';
+  link(side,r1,'conditional','凛祢');
+  const r2=rinne(y,'凛祢 · 6 / 30','约会的选择',id1('day05_RINNE1'));
+  link(r1,r2,'special','凛祢');
+  if(detail){
+    const m=middle(y+=85,'6 / 30 · 路线判定',firstMap(5,2),'需衔接 6 / 29 的对应约会','gate',530,250);
+    link(choice,m);
+    const optional=firstCast.map((a,i)=>{
+      const ids=eventMenus(firstMap(5,2),a);
+      const locs=mapEvents(firstMap(5,2),a).map(k=>k.text.split(' · ')[0]);
+      const p=role(xs[i],y+85,a,locs.join(' / '),ids.length?ids:firstMap(5,2),156);
+      p.lastMap=true;p.check='date'+i;return p
+    });
+    split(m,optional,'conditional');prev=optional;y+=85;
+  }
+  y+=detail?95:78;
+  if(detail)date(y,'6 / 30','个人剧情');
+  else{
+    date(y-14,'6 / 30');
+    box(64,y+16,'最后地图','','choice tiny',firstMap(5,2),96,27);
+  }
+  band(530,y,842,66);
+  const individual=firstCast.map((a,i)=>{
+    const id=id1('day05_'+codes[i]+'3');
+    const ids=detail?[id]:[id,...eventMenus(firstMap(5,2),a).filter(v=>v.includes('day05'))];
+    const p=role(xs[i],y,a,detail?'个人线 · 关键对话':lastStops[i],ids,152,a+'线');
+    p.check='route'+i;
+    link(detail?prev[i]:choice,p,'route',a);
+    return p
+  });
+  const r3=rinne(y,'凛祢 · 7 / 1','最后的决定',id1('day06_RINNE1b'));
+  link(r2,r3,'special','凛祢');
+  if(detail){
+    date(y+=80,'7 / 1','个人剧情');
+    individual.forEach((p,i)=>{
+      const b=box(xs[i],y,firstCast[i]+' · 剧情继续','','ghost',[],145,34,firstCast[i]);
+      link(p,b,'route',p.who);individual[i]=b
+    })
+  }
+  date(y+=detail?80:72,'7 / 2','最终来电');
+  const calls=firstCast.map((a,i)=>{
+    const b=role(xs[i],y,a,'接 / 不接',id1('day07_'+codes[i]+'1'),146,a+' · 来电');
+    link(individual[i],b,'route',a);return b
+  });
+  const r4=end(special,y,'真结局','选择「这样不行」','good',r3.ids,166,'凛祢');
+  link(r3,r4,'special','凛祢');
+  date(y+=72,'结局','五条常规线');
+  calls.forEach((b,i)=>{
+    const pair=[end(xs[i]-39,y,'好结局','不接','good',b.ids,73,b.who),
+                end(xs[i]+39,y,'FLAG','接','flag',b.ids,73,b.who)];
+    split(b,pair);
+  });
+  const gallery=end(special,y,'IF 结局','回忆 205','flag',[],147,'凛祢');
+  link(r4,gallery,'conditional');
+  g.h=y+40;return g
+}
+
+function secondAtlas(detail){
+  const g=diagram(1430,0),{date,role,middle,box,link,label,split,join,end,band}=g;
+  const xs=secondCast.map((_,i)=>190+153*i),c=xs[3],special=1305;
+  const main=(y,t,ids,sub='',kind='hub',w=216)=>middle(y,t,ids,sub,kind,c,w);
+  let y=40;
+  date(y,'序章','共通线');
+  let prev=main(y,'序章 · 约会邀请',detail?id2('001_00_00'):[id2('001_00_00'),id2('003_01_00')]);
+  box(243,y,'场景回想 · 序章','独立菜单','ghost',id2('004_10_00'),172,49);
+  const specialStart=box(special,y,'◇ 或守线入口','其他角色通关后','special',id2('608_11_21'),178,50,'或守');
+  specialStart.check='maria';
+  link(prev,specialStart,'conditional','或守',true);
+  if(detail){
+    const invite=main(y+=78,'约会邀请',id2('003_01_00'),'可跳过序章','choice');
+    link(prev,invite,'conditional');prev=invite;
+  }
+  const tasks=[
+    ['对话对象',['013_05_90']],['帮忙对象',['016_03_00']],
+    ['班级与求助',['018_01_00','019_02_91','019_02_92']],['合唱对象',['023_02_00']]
+  ];
+  for(const [i,map] of secondMaps.entries()){
+    const [t,stems]=tasks[i],extra=stems.map(s=>id2(s));
+    if(detail&&i>=2){
+      const gate=main(y+=82,i===2?'班级选择':t,extra[0],'','choice');
+      if(Array.isArray(prev))join(prev,gate);else link(prev,gate);
+      if(i===2){
+        const forks=[1,2].map(j=>box(c+(j===1?-138:138),y+73,j===1?'本班 · 向谁求助':'隔壁班 · 向谁求助','','choice',extra[j],194,40));
+        split(gate,forks);prev=forks;y+=73
+      }else prev=gate
+    }
+    const head=main(y+=detail?87:67,detail?'地图 · 选择约会对象':i<2?'地点选择 → '+t:t+' → 地点选择',
+      detail?[map]:i<2?[map,...extra]:[...extra,map],'','choice',236);
+    if(Array.isArray(prev))join(prev,head);else link(prev,head);
+    date(y,'第 '+(i+1)+' 天','共通线');
+    y+=detail?83:66;
+    prev=secondCast.map((a,j)=>{
+      const ids=eventMenus(map,a),loc=mapEvents(map,a)[0].text.split(' · ')[0];
+      return role(xs[j],y,a,loc,ids,134)
+    });
+    split(head,prev);
+    if(detail&&i<2){
+      const after=main(y+=79,t,extra,'可重复选择','choice');
+      join(prev,after);prev=after;
+    }
+  }
+  const gate=main(y+=detail?94:78,'◇ 第 4 天结束 · 路线判定',[],'汇总前四天的选择','gate',258);
+  join(prev,gate);
+  const fail=end(937,y,'未进入角色路线','坏结局','bad',[],169,'');
+  fail.check='fail';
+  link(gate,fail,'conditional','',true);
+  const startY=y+81;
+  date(startY,'个人线','按角色分流');
+  band(c,startY,1076,67);
+  const routeIds=secondCast.map((a,i)=>byGame(2).filter(n=>n.id.startsWith('2nd/60'+(i+1)+'_')&&stem(n)!=='606_20_00').map(n=>n.id));
+  const routes=secondCast.map((a,i)=>{
+    const ids=routeIds[i];
+    const roleIds=i===5?[id2('606_11_50'),id2('606_13_50')]:ids;
+    const row=role(xs[i],startY,a,detail?'选择 01':i===5?'姐妹分支':ids.length+' 组选项',detail?roleIds[0]:roleIds,137,a+'线');
+    row.check='route'+i;
+    link(gate,row,'route',a);return row
+  });
+  if(detail){
+    for(let i=0;i<7;i++){
+      if(i===5)continue;
+      const ids=routeIds[i],who=secondCast[i];
+      for(let j=1;j<ids.length;j++){
+        const p=role(xs[i],startY+78*j,who,lookup.get(ids[j]).items.length+' 个选项',ids[j],135,who+' · '+String(j+1).padStart(2,'0'));
+        link(routes[i],p,'route',who);routes[i]=p
+      }
+    }
+    const twin=role(xs[5],startY+78,'八舞','选择对象',id2('606_13_50'),136);
+    link(routes[5],twin,'route','八舞');routes[5]=twin;
+  }
+  const twinY=routes[5].y+73;
+  const sisters=['耶俱矢','夕弦'].map((a,i)=>box(xs[5]+(i?38:-38),twinY,a,'','tiny role',i?id2('606_13_23'):id2('606_13_50',1),72,36,'八舞'));
+  split(routes[5],sisters);
+  const finishY=detail?startY+78*7:startY+142;
+  date(finishY,'结局','各线独立');
+  routes.forEach((p,i)=>{
+    if(i===5){
+      sisters.forEach((s,j)=>{
+        const b=end(s.x,finishY,'好 / 普通',j?'夕弦':'耶俱矢','good',s.ids,72,'八舞');
+        b.check='twin'+j;
+        link(s,b,'route','八舞')
+      });return
+    }
+    const limit=endingMenus[i][0]?.endingThreshold;
+    const pair=['好结局','普通'].map((t,j)=>end(p.x+(j?35:-35),finishY,t,
+      limit?(j?'低于 ':'至少 ')+limit+' 分':'',j?'flag':'good',routeIds[i].slice(-2),65,p.who));
+    pair[0].check='good'+i;pair[1].check='normal'+i;
+    split(p,pair);
+  });
+  const replay=box(xs[5],finishY+54,'八舞 · 回想菜单','','ghost tiny',id2('606_20_00'),144,33);
+  const specialIds=byGame(2).filter(n=>n.chapter==='或守路线').map(n=>n.id).slice(1);
+  const groups=detail?specialIds.map(id=>[id]):[specialIds.slice(0,2),specialIds.slice(2,4),specialIds.slice(4,5),specialIds.slice(5)];
+  let last=specialStart;
+  for(const [i,ids] of groups.entries()){
+    const day=[1,2,3,3,4,5,5,5,5][i];
+    const next=box(special,Math.round(40+(finishY-40)*(i+1)/(groups.length+1)),detail?'或守 · 第 '+day+' 天':['或守 · 第 1 至 2 天','或守 · 第 3 天','或守 · 第 4 天','或守 · 第 5 天'][i],
+      detail?nodeName(lookup.get(ids[0])):ids.length+' 组选项','special',ids,178,50,'或守');
+    link(last,next,'special','或守');last=next
+  }
+  const fin=end(special,finishY,'鞠亚结局','或守线终章','good',specialIds.slice(-4),160,'或守');
+  link(last,fin,'special','或守');
+  g.h=replay.y+33;return g
+}
+
+function thirdAtlas(detail){
+  const g=diagram(1160,0),{date,box,link,label,split,join,end,band}=g;
+  const a=id3('901_01_01'),b=id3('902_03_01'),m1=id3('901_03_00'),m2=id3('902_02_99');
+  const first=id3('903_01_01'),second=id3('903_01_01',1),third=id3('903_02_01'),last=id3('904_02_01');
+  const c=563;
+  const main=(y,t,id,sub='',k='hub')=>box(c,y,t,sub,k,id,246,sub?50:38);
+  let y=38;
+  date(y,'第 1 天','共同剧情');
+  let prev=main(y,'开场对话',a);
+  for(const [i,id] of [m1,m2].entries()){
+    const gate=main(y+=detail?80:65,'第 '+(i+1)+' 天 · 地图',id,'','choice');
+    link(prev,gate);
+    if(i===1)date(y,'第 2 天','共同剧情');
+    const which=i?[1,4,6,7,8]:[1,2,4,5,6];
+    const characters=i?['折纸','夕弦与美九','四糸乃与琴里','十香','狂三与耶俱矢']:['四糸乃与耶俱矢','夕弦与十香','鞠亚与凛祢','折纸与狂三','琴里与美九'];
+    const row=which.map((j,k)=>{
+      const p=box(c+(k-2)*179,y+(detail?83:65),characters[k],lookup.get(id).items[j].text,'',id,159,48);
+      p.place=j;return p
+    });
+    split(gate,row);
+    y+=detail?164:125;
+    prev=main(y,i?'第 2 天 · 对话':'回到共同剧情',i?b:[],'',i?'choice':'ghost');
+    join(row,prev)
+  }
+  date(y+=detail?96:75,'第 3 天','结局条件');
+  const q1=main(y,'第一次选择',first,'A / B · 影响最终分流','choice');
+  link(prev,q1);
+  const q2=main(y+=detail?88:72,'第二次选择',second,'A / B · 影响最终分流','choice');
+  link(q1,q2);
+  const q3=main(y+=detail?88:72,'第三次选择',third,'A 继续　/　B 提前结束','gate');
+  link(q2,q3);
+  const stop=end(941,y,'坏结局','第三次选 B','bad',third,165,'');
+  link(q3,stop,'conditional','',true);
+  date(y+=detail?90:76,'第 4 天','最终分歧');
+  const q4=main(y,'最后的选择',last,'结合前一天的选择判定','gate');
+  link(q3,q4);
+  const ids=[first,second,third,last];
+  const ways=[['真结局','B · B · A · A · A'],['或守结局','B · B · A · A · B'],['鞠奈结局','B · B · B · A · B'],['凛绪与凛祢','B · A · B · A · B']];
+  y+=detail?110:82;
+  const row=ways.map(([t,s],i)=>box(222+i*229,y,t,s,i?'flag':'good',ids,185,54));
+  row[1].check='end1';row[2].check='end0';row[3].check='end2';
+  split(q4,row);
+  label(c,y+52,'字母为攻略示例，存档条件按剧本中的严格大于判定');
+  g.h=y+82;return g
+}
+
+function decorate(){
+  if(!plan)return;
+  const a=$('actor').value;
+  for(const p of plan.items){
+    const b=p.el;
+    if(!b||!p.ids.length)continue;
+    b.querySelectorAll('.via').forEach(e=>e.remove());
+    const read=p.ids.some(id=>{
+      const n=lookup.get(id);
+      if(p.kind.includes('good')||p.kind.includes('flag')||p.kind.includes('bad'))return false;
+      if(p.place!==undefined)return marks.has(id+':'+p.place);
+      if(n.map&&p.who)return n.items.some((item,i)=>item.text.endsWith(' · '+p.who)&&marks.has(id+':'+i));
+      return progress(n)>0;
+    });
+    if(view!=='trial'&&read&&!p.inline)b.append(el('span','via','✓'));
+    b.classList.toggle('chosen',p===positionOf(current));
+    b.classList.toggle('dim',!!(a&&p.who&&p.who!==a));
+    b.classList.toggle('highlight',!!a&&p.who===a);
+  }
+  for(const edge of plan.paths){
+    edge.el.style.opacity=a&&edge.who&&a!==edge.who?'.19':'1';
+    edge.el.setAttribute('stroke-width',a&&edge.who===a?'3.5':'1.8')
+  }
+  if(view==='trial'){paintTrial();return}
+  paintMarks();
+  markCurrentSave();
+  paintConditions();
+  if(view==='copies')assistant.render()
+}
+function positionOf(id){
+  if(!plan)return;
+  const choices=plan.items.filter(p=>p.ids.includes(id));
+  if(lookup.get(id)?.map)return choices.find(p=>!p.who&&p.place===undefined)||choices[0];
+  return choices.find(p=>!p.kind.includes('tiny'))||choices[0]
+}
+function drawAtlas(){
+  const game=selected().game;
+  if(plan?.game===game&&plan.detail===full){decorate();return}
+  const oldActor=plan?.game===game?$('actor').value:'';
+  plan=[null,firstAtlas,secondAtlas,thirdAtlas][game](full);
+  plan.game=game;plan.detail=full;
+  if(full)expandInline(plan);
+  world.classList.toggle('summary',!full);
+  const {w,h}=plan;
+  world.style.width=w+'px';world.style.height=h+'px';
+  const svg=document.createElementNS(svgNS,'svg');
+  svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('aria-hidden','true');
+  world.replaceChildren(svg);
+  const people=game===1?firstCast.concat('凛祢'):game===2?secondCast.concat('或守'):[];
+  $('actor').hidden=!people.length;
+  $('actor').replaceChildren(new Option('所有角色',''),...people.map(s=>new Option('突出 · '+s,s)));
+  $('actor').value=oldActor;
+  $('overview').classList.toggle('current',!full);$('expanded').classList.toggle('current',full);
+  $('overview').setAttribute('aria-pressed',String(!full));$('expanded').setAttribute('aria-pressed',String(full));
+  for(const edge of plan.paths){
+    const path=document.createElementNS(svgNS,'path');
+    const tone=tones[actors.indexOf(edge.who)];
+    path.setAttribute('d',edge.d);path.setAttribute('fill','none');
+    path.setAttribute('stroke',tone?mix(tone):'#969fca');
+    if(edge.style==='conditional')path.setAttribute('stroke-dasharray','6 5');
+    edge.el=path;svg.append(path)
+  }
+  for(const p of plan.items){
+    const {x,y,width,height,ids,kind,title,sub,who}=p;
+    if(p.inline){
+      const card=p.el;
+      Object.assign(card.style,{left:(x-width/2)+'px',top:(y-height/2)+'px',width:width+'px',height:height+'px'});
+      world.append(card);continue
+    }
+    const cls=kind.startsWith('label')?'flowlabel '+kind:kind==='band'?'band':'flowbox '+kind;
+    const node=ids.length?button('',cls,()=>jumpOnAtlas(ids[0])):el('div',cls);
+    p.el=node;
+    node.style.left=(x-width/2)+'px';node.style.top=(y-height/2)+'px';
+    node.style.width=width+'px';node.style.height=height+'px';
+    if(kind.includes('role'))node.style.setProperty('--tone',tones[actors.indexOf(who)]);
+    if(title)node.append(el('span','',title));
+    if(sub)node.append(el('small','',sub));
+    if(ids.length){
+      const risk=!kind.includes('good')&&ids.some(id=>!!earlyEnds[stem(lookup.get(id))]);
+      if(risk)node.classList.add('risk');
+      node.title=ids.map(id=>lookup.get(id).chapter+' · '+nodeName(lookup.get(id))).join(' / ')+(risk?' · 含坏结局选项':'');
+      node.setAttribute('aria-label',title+' '+sub+' '+node.title);
+      node.onfocus=()=>{if(node.matches(':focus-visible'))panTo(p,false)};
+    }
+    world.append(node)
+  }
+  decorate();resetView(false);
+}
+function mix(tone){return 'color-mix(in srgb,'+tone+' 55%,#e4eaf8)'}
+function fitScale(){return Math.min((stage.clientWidth-18)/plan.w,(stage.clientHeight-18)/plan.h)}
+function placeWorld(){
+  const bound=(pos,frame,size)=>size<frame?(frame-size)/2:Math.min(40,Math.max(frame-size-40,pos));
+  dx=bound(dx,stage.clientWidth,plan.w*zoom);dy=bound(dy,stage.clientHeight,plan.h*zoom);
+  world.style.transform='translate('+dx+'px,'+dy+'px) scale('+zoom+')';
+  $('scale').textContent=Math.round(zoom*100)+'%';
+}
+function resetView(all){
+  autoView=!all;
+  zoom=all?fitScale():full?Math.max(.66,Math.min(1.15,(stage.clientWidth-12)/plan.w)):fitScale();
+  dx=(stage.clientWidth-plan.w*zoom)/2;
+  if(!all&&full&&dx<0)dx=stage.clientWidth>960?4:stage.clientWidth/2-plan.w*zoom*.44;
+  dy=8;placeWorld()
+}
+function scaleBy(amount,x=stage.clientWidth/2,y=stage.clientHeight/2){
+  autoView=false;
+  const z=Math.max(Math.min(.22,fitScale()),Math.min(3.2,zoom*amount));
+  dx=x-(x-dx)*z/zoom;dy=y-(y-dy)*z/zoom;zoom=z;placeWorld()
+}
+function panTo(p,force){
+  if(!p)return;
+  const x=p.x*zoom+dx,y=p.y*zoom+dy;
+  if(!force&&x>p.width*zoom/2&&x<stage.clientWidth-p.width*zoom/2&&y>p.height*zoom/2&&y<stage.clientHeight-p.height*zoom/2)return;
+  dx=stage.clientWidth/2-p.x*zoom;dy=stage.clientHeight/2-p.y*zoom;placeWorld()
+}
+function locate(force){
+  if(force&&zoom<.88)scaleBy(.96/zoom);
+  if(force)autoView=false;
+  // Keep the three branches and their question together when the viewport fits.
+  const cheer=id1('day02_01a');
+  if(full&&force&&selected().game===1&&(current===cheer||selected().parents.includes(cheer))){
+    const menu=positionOf(cheer),children=lookup.get(cheer).items.map(it=>positionOf(it.to));
+    const left=Math.min(...children.map(p=>p.x-p.width/2));
+    const right=Math.max(...children.map(p=>p.x+p.width/2));
+    const top=menu.y-menu.height/2,bottom=Math.max(...children.map(p=>p.y+p.height/2));
+    const fit=Math.min((stage.clientWidth-40)/(right-left),(stage.clientHeight-44)/(bottom-top));
+    if(fit>=.72){
+      if(zoom>fit)scaleBy(fit/zoom);
+      panTo({x:(left+right)/2,y:(top+bottom)/2},true);
+      return
+    }
+  }
+  panTo(positionOf(current),force)
+}
+$('actor').onchange=decorate;
+$('overview').onclick=()=>{full=false;drawAtlas();resetView(false)};
+$('expanded').onclick=()=>{full=true;drawAtlas();locate(true)};
+$('fit').onclick=()=>resetView(true);
+$('center').onclick=()=>locate(true);
+$('plus').onclick=()=>scaleBy(1.2);
+$('minus').onclick=()=>scaleBy(1/1.2);
+$('wide').onclick=()=>{
+  const on=document.body.classList.toggle('wide');$('wide').textContent=on?'显示目录':'放大画布';
+  resetView(false)
+};
+stage.addEventListener('wheel',e=>{
+  e.preventDefault();
+  if(full&&!e.ctrlKey&&!e.metaKey){
+    dx-=e.shiftKey?e.deltaY:e.deltaX;dy-=e.shiftKey?0:e.deltaY;autoView=false;placeWorld();return
+  }
+  const r=stage.getBoundingClientRect();
+  scaleBy(Math.exp(-Math.sign(e.deltaY)*Math.min(.2,Math.abs(e.deltaY)*.0018)),e.clientX-r.left,e.clientY-r.top)
+},{passive:false});
+const pointers=new Map();
+let dragged=false;
+stage.addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  if(!pointers.size)dragged=false;
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+});
+stage.addEventListener('pointermove',e=>{
+  const p=pointers.get(e.pointerId);if(!p)return;
+  const ax=e.clientX-p.x,ay=e.clientY-p.y;
+  if(!dragged&&Math.hypot(ax,ay)<4)return;
+  if(!stage.hasPointerCapture(e.pointerId))stage.setPointerCapture(e.pointerId);
+  dragged=true;autoView=false;stage.classList.add('dragging');
+  const q=[...pointers.values()].find(v=>v!==p);
+  if(q){
+    const r=stage.getBoundingClientRect(),a=Math.hypot(p.x-q.x,p.y-q.y),b=Math.hypot(e.clientX-q.x,e.clientY-q.y);
+    if(a>5&&b>5)scaleBy(b/a,(q.x+p.x)/2-r.left,(q.y+p.y)/2-r.top)
+  }
+  dx+=ax/(q?2:1);dy+=ay/(q?2:1);placeWorld();
+  p.x=e.clientX;p.y=e.clientY;
+});
+function releasePointer(e){
+  pointers.delete(e.pointerId);
+  if(!pointers.size)stage.classList.remove('dragging')
+}
+window.addEventListener('pointerup',releasePointer);
+window.addEventListener('pointercancel',releasePointer);
+stage.addEventListener('click',e=>{if(dragged&&e.detail)e.stopPropagation()},true);
+stage.addEventListener('keydown',e=>{
+  const step={ArrowLeft:[62,0],ArrowRight:[-62,0],ArrowUp:[0,62],ArrowDown:[0,-62]}[e.key];
+  if(step){e.preventDefault();autoView=false;dx+=step[0];dy+=step[1];placeWorld()}
+  if(e.key==='+'||e.key==='=')scaleBy(1.2);
+  if(e.key==='-')scaleBy(1/1.2)
+});
+new ResizeObserver(()=>{
+  if(!plan)return;
+  if(autoView)resetView(false);
+  else {locate(false);placeWorld()}
+}).observe(stage);

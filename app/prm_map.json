@@ -1,0 +1,364 @@
+{
+  "schema_version": 1,
+  "metadata": {
+    "title": "DATE A LIVE Rio Reincarnation PC CHN Prm map",
+    "pck_sha256": "0b652605c9d9b9f322357869e2b81cf9fa7021e29b932f7e512d6b229366aff3",
+    "prm_base_address": "0x1210"
+  },
+  "parameters": [
+    {
+      "index": 0,
+      "save_address": "0x1210",
+      "meaning": "公共系统/演出条件参数（非剧情评分；具体含义待确认）",
+      "confidence": "medium"
+    },
+    {
+      "index": 1,
+      "save_address": "0x1214",
+      "meaning": "1st 地图流程状态（0=开始，1=结束）",
+      "confidence": "high"
+    },
+    {
+      "index": 2,
+      "save_address": "0x1218",
+      "meaning": "十香路线评分/计数",
+      "confidence": "confirmed"
+    },
+    {
+      "index": 3,
+      "save_address": "0x121C",
+      "meaning": "折纸路线评分/计数",
+      "confidence": "high"
+    },
+    {
+      "index": 4,
+      "save_address": "0x1220",
+      "meaning": "四糸乃路线评分/计数",
+      "confidence": "high"
+    },
+    {
+      "index": 5,
+      "save_address": "0x1224",
+      "meaning": "狂三路线评分/计数",
+      "confidence": "high"
+    },
+    {
+      "index": 6,
+      "save_address": "0x1228",
+      "meaning": "琴里路线评分/计数",
+      "confidence": "high"
+    },
+    {
+      "index": 7,
+      "save_address": "0x122C",
+      "meaning": "凛祢首日事件加 2，未参与 6/29 排名",
+      "confidence": "high"
+    },
+    {
+      "index": 8,
+      "save_address": "0x1230",
+      "meaning": "当前/最近事件角色代码（1十香、2折纸、3四糸乃、4狂三、5琴里、6凛祢）",
+      "confidence": "confirmed"
+    },
+    {
+      "index": 9,
+      "save_address": "0x1234",
+      "meaning": "前段角色/路线分支代码（Prm[8]副本及后续switch）",
+      "confidence": "high"
+    },
+    {
+      "index": 10,
+      "save_address": "0x1238",
+      "meaning": "天数/章节编号（1–7）",
+      "confidence": "confirmed"
+    },
+    {
+      "index": 11,
+      "save_address": "0x123C",
+      "meaning": "1st 地图1地点/事件编号",
+      "confidence": "high"
+    },
+    {
+      "index": 12,
+      "save_address": "0x1240",
+      "meaning": "1st 夜间/地图2地点或事件编号",
+      "confidence": "medium"
+    },
+    {
+      "index": 13,
+      "save_address": "0x1244",
+      "meaning": "凛祢路线二级计数",
+      "confidence": "medium"
+    },
+    {
+      "index": 14,
+      "save_address": "0x1248",
+      "meaning": "day05/day06角色或路线选择代码（1–5，99为特殊值）",
+      "confidence": "high"
+    },
+    {
+      "index": 15,
+      "save_address": "0x124C",
+      "meaning": "琴里特定选项记录（1/2）",
+      "confidence": "high"
+    },
+    {
+      "index": 16,
+      "save_address": "0x1250",
+      "meaning": "day02加油对象及角色事件临时枚举（按场景复用）",
+      "confidence": "confirmed"
+    },
+    {
+      "index": 17,
+      "save_address": "0x1254",
+      "meaning": "十香 day04–05 进度/事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 18,
+      "save_address": "0x1258",
+      "meaning": "折纸 day04–05 进度/事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 19,
+      "save_address": "0x125C",
+      "meaning": "四糸乃 day04–05 进度/事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 20,
+      "save_address": "0x1260",
+      "meaning": "狂三 day04–05 进度/事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 21,
+      "save_address": "0x1264",
+      "meaning": "琴里 day04–05 进度/事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 22,
+      "save_address": "0x1268",
+      "meaning": "A2[6]镜像的剧情/系统计数（具体事件待确认）",
+      "confidence": "unknown"
+    },
+    {
+      "index": 23,
+      "save_address": "0x126C",
+      "meaning": "A2[7]镜像的剧情/系统计数（具体事件待确认）",
+      "confidence": "unknown"
+    },
+    {
+      "index": 24,
+      "save_address": "0x1270",
+      "meaning": "1st/3rd 地图1已完成事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 25,
+      "save_address": "0x1274",
+      "meaning": "1st 地图2已完成事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 26,
+      "save_address": "0x1278",
+      "meaning": "day04第三组角色/路线选择代码（1–5）",
+      "confidence": "high"
+    },
+    {
+      "index": 27,
+      "save_address": "0x127C",
+      "meaning": "day04角色/路线选择代码（0–5）",
+      "confidence": "medium"
+    },
+    {
+      "index": 28,
+      "save_address": "0x1280",
+      "meaning": "A2[3]镜像的地图分支/周目变体参数（待确认）",
+      "confidence": "unknown"
+    },
+    {
+      "index": 257,
+      "save_address": "0x1614",
+      "meaning": "2nd 地图流程状态（0=开始，1=结束）",
+      "confidence": "high"
+    },
+    {
+      "index": 258,
+      "save_address": "0x1618",
+      "meaning": "2nd/501 十香路线评分",
+      "confidence": "high"
+    },
+    {
+      "index": 259,
+      "save_address": "0x161C",
+      "meaning": "2nd/502 折纸路线评分",
+      "confidence": "high"
+    },
+    {
+      "index": 260,
+      "save_address": "0x1620",
+      "meaning": "2nd/503 四糸乃路线评分",
+      "confidence": "high"
+    },
+    {
+      "index": 261,
+      "save_address": "0x1624",
+      "meaning": "2nd/504 狂三路线评分",
+      "confidence": "high"
+    },
+    {
+      "index": 262,
+      "save_address": "0x1628",
+      "meaning": "2nd/505 琴里路线评分",
+      "confidence": "high"
+    },
+    {
+      "index": 263,
+      "save_address": "0x162C",
+      "meaning": "2nd/506 八舞路线评分",
+      "confidence": "high"
+    },
+    {
+      "index": 264,
+      "save_address": "0x1630",
+      "meaning": "2nd/507 美九路线评分",
+      "confidence": "high"
+    },
+    {
+      "index": 266,
+      "save_address": "0x1638",
+      "meaning": "2nd/601 十香个人线评分/进度",
+      "confidence": "high"
+    },
+    {
+      "index": 267,
+      "save_address": "0x163C",
+      "meaning": "2nd/602 折纸个人线评分/进度",
+      "confidence": "high"
+    },
+    {
+      "index": 268,
+      "save_address": "0x1640",
+      "meaning": "2nd/603 四糸乃个人线评分/进度",
+      "confidence": "high"
+    },
+    {
+      "index": 269,
+      "save_address": "0x1644",
+      "meaning": "2nd/604 狂三个人线评分/进度",
+      "confidence": "high"
+    },
+    {
+      "index": 270,
+      "save_address": "0x1648",
+      "meaning": "2nd/605 琴里个人线评分/进度",
+      "confidence": "high"
+    },
+    {
+      "index": 271,
+      "save_address": "0x164C",
+      "meaning": "2nd/606 八舞个人线评分/进度",
+      "confidence": "high"
+    },
+    {
+      "index": 272,
+      "save_address": "0x1650",
+      "meaning": "2nd/607 美九个人线评分/进度",
+      "confidence": "high"
+    },
+    {
+      "index": 274,
+      "save_address": "0x1658",
+      "meaning": "2nd当前章节/路线代码（1–5、999、24）",
+      "confidence": "high"
+    },
+    {
+      "index": 275,
+      "save_address": "0x165C",
+      "meaning": "2nd前段路线代码（Prm[274]副本）",
+      "confidence": "high"
+    },
+    {
+      "index": 276,
+      "save_address": "0x1660",
+      "meaning": "2nd地图/章节序号（1–4）",
+      "confidence": "high"
+    },
+    {
+      "index": 277,
+      "save_address": "0x1664",
+      "meaning": "2nd/024路线选择代码（99、1–5、999、24）",
+      "confidence": "high"
+    },
+    {
+      "index": 279,
+      "save_address": "0x166C",
+      "meaning": "2nd地图1地点/事件编号",
+      "confidence": "high"
+    },
+    {
+      "index": 280,
+      "save_address": "0x1670",
+      "meaning": "2nd地图2地点/事件编号（仅switch读取）",
+      "confidence": "medium"
+    },
+    {
+      "index": 281,
+      "save_address": "0x1674",
+      "meaning": "2nd序章/早期路线代码（1–5、999、24）",
+      "confidence": "medium"
+    },
+    {
+      "index": 282,
+      "save_address": "0x1678",
+      "meaning": "2nd地图已完成事件计数",
+      "confidence": "high"
+    },
+    {
+      "index": 283,
+      "save_address": "0x167C",
+      "meaning": "2nd重置用参数（仅见清零，用途待确认）",
+      "confidence": "unknown"
+    },
+    {
+      "index": 513,
+      "save_address": "0x1A14",
+      "meaning": "3rd地图流程状态（0=开始，1=结束）",
+      "confidence": "high"
+    },
+    {
+      "index": 514,
+      "save_address": "0x1A18",
+      "meaning": "3rd地图1地点/事件编号（仅switch读取）",
+      "confidence": "medium"
+    },
+    {
+      "index": 515,
+      "save_address": "0x1A1C",
+      "meaning": "3rd地图2地点/事件编号（仅switch读取）",
+      "confidence": "medium"
+    },
+    {
+      "index": 516,
+      "save_address": "0x1A20",
+      "meaning": "3rd章节/地图组编号（901=1，902=2）",
+      "confidence": "confirmed"
+    },
+    {
+      "index": 522,
+      "save_address": "0x1A38",
+      "meaning": "3rd结局分歧计数A",
+      "confidence": "high"
+    },
+    {
+      "index": 523,
+      "save_address": "0x1A3C",
+      "meaning": "3rd结局分歧计数B",
+      "confidence": "high"
+    }
+  ]
+}

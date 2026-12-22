@@ -1,0 +1,17 @@
+  <aside id="copyPanel" class="panel side" aria-labelledby="saveHeading" hidden>
+    <div class="row between"><h2 id="saveHeading">节点副本</h2><button id="hideCopies" class="quiet">收起 ×</button></div>
+    <div class="copy-target"><small id="copyChapter"></small><strong id="target"></strong></div>
+    <p id="bridgeStatus" class="muted">正在读取本机存档…</p>
+    <label id="attachTrial"><input type="checkbox" id="withTrial" checked> 同时记住本作品的推演</label>
+    <label for="note">副本备注</label>
+    <input id="note" maxlength="100" placeholder="例如，选项前">
+    <button class="primary" id="arm">记录下一次普通存档</button>
+    <p id="armed" class="muted" role="status"></p>
+    <div class="section">
+      <div class="row between"><label for="slots">选择已有存档</label><button class="quiet" id="reload">更新列表</button></div>
+      <select id="slots" aria-label="按保存时间选择存档"></select>
+      <button id="bind">为此节点保存副本</button>
+      <p id="asOf" class="muted"></p>
+    </div>
+    <div id="bookmarks"></div>
+  </aside>

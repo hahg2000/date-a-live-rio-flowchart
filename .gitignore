@@ -1,0 +1,52 @@
+# Local research and separate checkouts
+/gemini/
+/Gemini/
+/DALTools/
+/daltools/
+/app/DALTools分析.md
+
+# Game data, local masks and backup databases
+*.[dD][aA][tT]
+*.[pP][cC][kK]
+*.[bB][iI][nN]
+/存档副本/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.vdf
+
+# Generated pages, personal save snapshots and exported reports
+/约战流程图.html
+saves.json
+saves.js
+存档匹配核对表.csv
+约战书签与标记*.json
+约战备注与标记*.json
+*-存档*.png
+*-存档*.pdf
+存档*-状态*.png
+存档*-状态*.pdf
+/output/
+/路线图/
+
+# Development environment
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+.env.*
+node_modules/
+playwright-report/
+test-results/
+*.log
+*.tmp
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
