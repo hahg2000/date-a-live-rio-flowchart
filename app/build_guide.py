@@ -10,6 +10,8 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from save_metadata import scan_metadata
+from stsc import instructions
+from story_history import annotate_history
 from story_index import PREVIEW_SCRIPT, add_story_nodes, annotate_endings, PreviewFeed, StoryIndex
 
 APP_DIR = Path(__file__).resolve().parent
@@ -186,6 +188,9 @@ def index_blocks(blocks):
             continue
         game = int(path[0])
         order, chapter, title = describe(path, bool(places))
+        # Compare a matched line with the choice command at this exact menu.
+        # Paged menus may have multiple commands for a single node.
+        menu_pcs = [pc for pc, op, _ in instructions(blocks[path]) if op == 0x54]
         if incoming[path]:
             title += " · " + incoming[path][0][1]
         for j, menu in enumerate([places] if places else menus):
@@ -206,6 +211,8 @@ def index_blocks(blocks):
                 items.append(item)
             node = dict(id=f"{path}#{j}", game=game, chapter=chapter, title=title, order=order,
                         map=bool(places), items=items, next=[], parents=[])
+            if not places and len(menu_pcs) == len(menus):
+                node["menuOffset"] = menu_pcs[j]
             nodes.append(node)
             by_path[path].append(node)
 
@@ -301,8 +308,9 @@ def prepare_guide(*, assistant=False):
     if hashlib.sha256(archive).hexdigest() != mapping["metadata"]["pck_sha256"]:
         raise ValueError("Script.pck 与 prm_map.json 版本不符，请重新核对条件位置")
     blocks = dict(scripts(archive, include_memory=True))
+    nodes = index_blocks({name: block for name, block in blocks.items() if name != "memory"})
+    annotate_history(nodes, blocks)
     memory = blocks.pop("memory")
-    nodes = index_blocks(blocks)
     feed = PreviewFeed(ROOT, StoryIndex(blocks, nodes, memory))
     params = {str(p["index"]): p["meaning"] for p in mapping["parameters"]}
     files = list(scan_metadata(SAVES))
@@ -320,8 +328,9 @@ def prepare_guide(*, assistant=False):
         private[marker] = (WEB_DIR / name).read_text(encoding="utf-8") if assistant else ""
     for marker, content in private.items():
         page = page.replace(marker, content if assistant else "")
-    for name in ("atlas.css", "atlas.js", "play.css", "play.js", "trial.js", "views.js",
-                 "locations.css", "locations.js", "save_list.js", "status.css", "status.js", "status_export.js"):
+    for name in ("atlas.css", "atlas.js", "play.css", "play.js", "evidence.js", "trial_base.js", "trial.js", "views.js",
+                 "locations.css", "locations.js", "save_list.js", "status.css", "status.js", "status_export.js", "live.js",
+                 "checkpoints.js"):
         page = page.replace(f"/*{name}*/", (WEB_DIR / name).read_text(encoding="utf-8"))
     page = page.replace("/*DATA*/", encoded)
     return page, nodes, files, feed

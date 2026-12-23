@@ -7,6 +7,8 @@
 #saveStatus>.row,#statusSlot{margin:0 14px}
 #saveStatus button{padding:5px 9px;font-size:12px}
 #saveStatus #statusSlot{width:calc(100% - 28px);margin-block:8px 10px;padding:7px;font-size:13px}
+#liveNotice{margin:-3px 14px 8px;padding:4px 8px;color:#505b80;background:#f1f4fb;border-radius:7px;font-variant-numeric:tabular-nums}
+.live-offset{font-variant-numeric:tabular-nums}
 #statusBody{overflow:auto;scrollbar-width:thin;scrollbar-color:#c7cae5 transparent;overscroll-behavior:contain;padding:0 14px 14px;font-size:13px;overflow-wrap:anywhere}
 .save-identity{display:grid;gap:3px;padding:10px 11px;background:#f5f6ff;border:1px solid #e7e7fb;border-radius:11px}
 .save-identity strong{color:#393879}
@@ -43,6 +45,7 @@
 .flag-bits span,.condition-tag,.check-result{border-radius:6px;background:#f0f2fa;color:#596181;font:600 12px/1.45 "Microsoft YaHei UI",sans-serif;padding:2px 6px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .flag-bits span.on,.met{background:#dcf5ec;color:#096556}
 .unmet{background:#fff0e8;color:#99451c}
+.check-result.pending{background:#f3f5f9;color:#606b80;font-weight:400}
 .fallback{background:#e5efff;color:#345e94}
 .check-result{float:right}
 .matrix-note,.fallback-note{display:block;font-size:11.5px;color:var(--sub)}
@@ -54,6 +57,7 @@
 .route-matrix .check-result,.rinne-gate .check-result{display:block;float:none}
 .route-matrix .check-result,#saveStatus .route-matrix button{width:100%;font-size:11.5px;padding:5px 0}
 .route-matrix .check-result.fallback,#saveStatus .route-matrix .fallback{font-size:11px;letter-spacing:-.3px}
+.route-matrix .check-result.pending,#saveStatus .route-matrix .pending{font-size:11px;letter-spacing:-.3px}
 .route-matrix small{display:block;font-size:10px;line-height:1.1;font-weight:500;color:inherit}
 .rinne-gate{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #eef0f8;margin-top:7px;padding:7px 0 0;color:#a33571;font-weight:600}
 #saveStatus button.check-result{border:0;box-shadow:inset 0 0 0 1px transparent}
@@ -109,7 +113,7 @@
 .status-sheet .route-matrix{font-size:14px;break-inside:avoid}
 .status-sheet .route-matrix th:first-child{width:72px}
 .status-sheet .route-matrix .check-result{padding:4px 0;font-size:13px}
-.status-sheet .route-matrix small{display:inline;margin-left:8px;font-size:12px}
+.status-sheet .route-matrix small{display:block;margin-top:2px;font-size:11px}
 .status-sheet .rinne-gate{padding:8px 4px;margin:0 0 8px}
 .status-sheet .matrix-detail .rule{font-size:11px;line-height:1.4}
 .status-sheet .matrix-detail .check-why{margin:0}
@@ -140,3 +144,29 @@
   .sheet-print .sheet-full-gates,.sheet-print .sheet-later,.sheet-print .sheet-appendix{break-before:page;padding:0;border:0;margin:0}
   .sheet-print .sheet-appendix .stat-line{padding-block:3px}
 }
+
+#checkpointBar{margin:-2px 14px 9px;padding:7px 8px;background:#f5f6ff;border:1px solid #e4e6fb;border-radius:9px}
+#checkpointBar .cp-line{gap:6px;flex-wrap:wrap;justify-content:flex-start}
+#checkpointBar .toggle{font-size:12px;color:#3f4780;font-weight:600}
+#checkpointBar .toggle input{width:14px;height:14px;accent-color:var(--blue)}
+#saveStatus #checkpointBar button{padding:3px 8px;font-size:12px;color:var(--blue);font-weight:600;margin-left:auto}
+.cp-count{font-size:12px;color:#4d5680;font-variant-numeric:tabular-nums}
+#checkpointNotice{display:block;margin-top:5px;font-size:11px;line-height:1.45;color:#7a541b;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.cp-badge{display:inline-flex;align-items:center;gap:2px;font:700 12px/1.45 "Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums;color:#3b4496;background:#eef0ff;border:1px solid #c6caf2;border-radius:7px;padding:1px 6px;white-space:nowrap;cursor:pointer}
+.cp-badge:hover{background:#e2e6ff;border-color:#a8aee9}
+.in-head .cp-badge{flex:none;margin-left:auto;padding:1px 5px;font-size:12px}
+.flowbox>.cp-badge.summary-cp{position:absolute;transform:translateX(-100%);z-index:4;font-size:11px;padding:0 5px;box-shadow:0 1px 4px #303c7a1c}
+#checkpointDialog{width:min(460px,93vw);max-height:88dvh;padding:20px 22px 22px;border:1px solid var(--stroke);border-radius:18px;color:var(--ink);overflow:auto}
+#checkpointDialog::backdrop{background:#161e4559;backdrop-filter:blur(2px)}
+#checkpointSub{margin:4px 0 12px;font-variant-numeric:tabular-nums}
+#checkpointRows{display:grid;gap:8px}
+.cp-row{display:grid;gap:3px;padding:9px 10px;border:1px solid #e3e6f5;border-radius:11px;background:#f8f9ff}
+.cp-row-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.cp-time{font:600 13px/1.4 Consolas,"Microsoft YaHei UI",monospace;font-variant-numeric:tabular-nums;color:#30366e;margin-right:auto}
+.cp-source{font-size:11px;font-weight:600;color:#2c6a5d;background:#e6f6f1;border-radius:5px;padding:1px 5px}
+.cp-source.manual{color:#6247a0;background:#efeaff}
+#checkpointDialog .cp-row button{padding:4px 8px;font-size:12px}
+#checkpointDialog .cp-delete{color:#6d7590}
+.cp-scores{font-size:13px;color:#343a70;font-variant-numeric:tabular-nums;line-height:1.45;overflow-wrap:anywhere}
+.cp-node{font-size:11px;color:var(--sub)}
+.cp-hint{margin-top:12px;font-size:11.5px;line-height:1.5}

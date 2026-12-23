@@ -41,6 +41,7 @@ button.flowbox:hover,button.flowbox:focus-visible{z-index:3;box-shadow:0 0 0 3px
 .flowbox.dim:hover,.flowbox.dim:focus-visible{opacity:1}
 .flowbox.highlight{box-shadow:0 0 0 2px var(--tone)}
 .via{position:absolute;left:-7px;top:-9px;border-radius:10px;border:2px solid white;font-size:12px;line-height:17px;padding:0 4px;background:#107865;color:white;font-weight:600}
+.via.from-save{background:#effbf6;color:#096451;border:1px dashed #107966}
 .flowbox.risk::after{content:'◆';color:#c54a43;position:absolute;bottom:1px;right:4px;font-size:11px}
 .result{font-size:13px;padding:4px 8px;border-radius:6px;background:#f1f3fc}
 .result.badkey{background:#fdefea}

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "name": "d02_origami",
+  "description": "一周目短路线：从 6 月 27 日 1st/day02_01a「加油对象」选折纸（index=1），校验进入 1st/day02_ORIGAMI0，推进到 6 月 27 日地图 1（1st/day02_mp1）时保存检查点并暂停；地图地点一律手动点选，不按 down_key × index 自动选择。",
+  "start_hint": "推荐 Load Game_005.dat（或 #017 中同一位置）到 1st/day02_01a「加油对象」选项菜单；若停在选项前一句对话也可运行（脚本会先打开菜单）。本路线只写 #017，不修改普通存档槽。",
+  "steps": [
+    {
+      "match": {
+        "target_id": "1st/day02_01a#0"
+      },
+      "action": "checkpoint",
+      "note": "在 1st/day02_01a「加油对象」选项前等待稳定并归档 #017"
+    },
+    {
+      "match": {
+        "target_id": "1st/day02_01a#0"
+      },
+      "action": "choose",
+      "index": 1,
+      "expected_script": "1st/day02_ORIGAMI0",
+      "note": "选择 index=1「去给折纸加油」；校验进入 1st/day02_ORIGAMI0"
+    },
+    {
+      "match": {
+        "target_id": "1st/day02_mp1#0"
+      },
+      "action": "checkpoint",
+      "note": "触发 6 月 27 日地图 1 时先保存检查点；会在地图入口前的最后一句台词（fallback 触发点）归档，避免地图界面无法使用固定保存宏"
+    },
+    {
+      "match": {
+        "script": "1st/day02_mp1"
+      },
+      "action": "pause",
+      "message": "已到达并保存 6 月 27 日 · 地图 1 检查点。地图地点需手动点选；请完成手动选择后回到终端按 Enter 结束本轮路线。",
+      "then": "stop",
+      "beep": true,
+      "note": "禁止按 down_key × index 自动选地图；暂停提醒玩家手动点选地点"
+    }
+  ]
+}

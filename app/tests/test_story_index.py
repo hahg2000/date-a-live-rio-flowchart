@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from build_guide import GAME, index_blocks, scripts
+from story_history import annotate_history
 from story_index import PreviewFeed, StoryIndex, normalize, instructions
 
 
@@ -27,6 +28,23 @@ class LocationTests(unittest.TestCase):
         self.assertEqual(sum(n["map"] for n in self.nodes), 15)
         self.assertEqual(sum(len(n["items"]) for n in self.nodes if n["map"]), 174)
         self.assertEqual(len({n["id"] for n in self.nodes}), 160)
+
+    def test_history_separates_map_event_and_exclusive_answer(self):
+        nodes = index_blocks(self.blocks)
+        annotate_history(nodes, self.blocks)
+        items = {node["id"]: node["items"] for node in nodes}
+        event = next(v for v in items["1st/day02_mp1#0"] if v["event"] == "1st/day02_ORIGAMI1")
+        self.assertEqual(event["eventFlags"], [72, 128])
+        a, b = items["1st/day02_ORIGAMI1#0"]
+        self.assertEqual(a["branchFlags"], [128])
+        self.assertNotIn("branchFlags", b)
+        self.assertEqual(a["branchRange"], [0x7af, 0xb72])
+        self.assertEqual(b["branchRange"], [0xb72, 0xd76])
+        self.assertNotIn("branchRange", items["1st/day03_ORIGAMI1#0"][0])  # nested
+        for group in items.values():
+            for item in group:
+                bits = item.get("eventFlags", []) + item.get("branchFlags", [])
+                self.assertFalse({37, 59, 483}.intersection(bits))  # ambiguous side event or shared writers
 
     def test_complete_menus(self):
         count = 0

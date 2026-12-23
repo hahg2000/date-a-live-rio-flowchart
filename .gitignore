@@ -27,10 +27,20 @@ saves.js
 约战备注与标记*.json
 *-存档*.png
 *-存档*.pdf
+*-实时状态*.png
+*-实时状态*.pdf
 存档*-状态*.png
 存档*-状态*.pdf
 /output/
 /路线图/
+
+# Auto-checkpoint archives, index and machine-local config
+/checkpoints/
+/checkpoints.json
+/checkpoint_targets.json
+/checkpoint_config.json
+/.checkpoint_calibrating
+/runner_config.json
 
 # Development environment
 __pycache__/

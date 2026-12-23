@@ -2,17 +2,19 @@
 function statusSnapshot(){
   const r=activeSave(), all=$('exportDetails').checked;
   const sheet=el('article','status-sheet'), title=titles[saveGame(r)]||'约战';
-  const name=title+'-存档'+slotLabel(r)+'-'+r.saved_at.replace(/:/g,'').replace(' ','-');
+  const label=r.live?'实时状态':'存档 '+slotLabel(r);
+  const time=r.live?stamp(Date.parse(r.updated_at)):r.saved_at;
+  const name=title+'-'+label.replace(' ','')+'-'+time.replace(/:/g,'').replace(' ','-');
   const heading=el('div','sheet-heading');
-  heading.append(el('h2','',title+' · 存档 '+slotLabel(r)),el('small','','导出于 '+stamp(Date.now())));
+  heading.append(el('h2','',title+' · '+label),el('small','','导出于 '+stamp(Date.now())));
   const content=$('statusBody').cloneNode(true);
   content.removeAttribute('id');
   content.querySelector('.save-identity .row').remove();
-  const note=content.querySelector('.save-note'), text=noteFor(r).trim();
+  const note=content.querySelector('.save-note'), text=r.live?'':noteFor(r).trim();
   if(text){
     note.replaceChildren(el('b','','存档备注'),el('div','note-text',text));
     content.querySelector('.save-identity').append(note)
-  }else note.remove();
+  }else note?.remove();
   sheet.append(heading,content);
   const gates=sheet.querySelector('.stat-gates');
   gates.querySelector('.matrix-tip')?.remove();
@@ -93,8 +95,10 @@ async function statusPng(sheet){
 
 $('saveStatusImage').onclick=async()=>{
   const button=$('saveStatusImage');
+  button.setAttribute('aria-busy','true');
   button.disabled=true;
   try{
+    if(spoiler)notify('长图只保存存档状态，可能包含尚未揭晓的剧情和路线条件。');
     const {sheet,name}=statusSnapshot();
     const blob=await statusPng(sheet);
     const download=el('a');
@@ -104,7 +108,7 @@ $('saveStatusImage').onclick=async()=>{
   }catch(error){
     console.error(error);
     notify('长图生成失败，请用“打印 / PDF”保存此存档。')
-  }finally{button.disabled=false}
+  }finally{button.removeAttribute('aria-busy');button.disabled=!activeSave()?.prm}
 };
 
 $('printStatus').onclick=()=>{

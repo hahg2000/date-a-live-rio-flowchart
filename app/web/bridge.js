@@ -23,7 +23,7 @@ assistant=(()=>{
       const replay=button('回看推演','',async()=>{
         try{
           const result=await requestVault('trial',{id:b.id,copyId:b.copyId});
-          if(current!==b.id||!restoreTrial(selected().game,result.trial,true))return;
+          if(current!==b.id||!restoreTrial(selected().game,result.trial,{replace:true}))return;
           lastNode.set('trial',b.id);location.hash='trial';
           notify('已恢复图上的选择，可撤回。未改动游戏存档。')
         }catch{notify('未能读取该副本的推演。')}
@@ -65,7 +65,8 @@ assistant=(()=>{
     const trial=runSnapshot();
     trial.choices=trial.choices.filter(([id])=>lookup.get(id).game===g);
     trial.side=trial.side.filter(k=>sideGame(k)===g);
-    return trial.choices.length||trial.side.length?trial:null
+    trial.bases=trial.bases[g]?{[g]:trial.bases[g]}:{};
+    return trial.choices.length||trial.side.length||trial.bases[g]?trial:null
   }
   function archiveParams(slot,id,note,trial=trialFor(lookup.get(id).game)){
     return {id,note,name:slot.name,version:slot.version,trial}

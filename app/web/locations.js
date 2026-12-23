@@ -23,6 +23,8 @@ function openPreview(r){
 
 function focusLocation(r,keepPin=false){
   if(!isLocated(r))return;
+  if(r.live){followLiveNode(r.nodeId,true);return}
+  stopLive();
   if(!keepPin)pinnedSlot=r===newestLocation?null:r.slot;
   renderStatus();
   for(const id of ['previewDialog','saveOverview'])if($(id).open)$(id).close();
@@ -39,6 +41,13 @@ function markCurrentSave(){
   const p=positionOf(r.nodeId);
   if(!p?.el)return;
   p.el.classList.add('current-save');
+  if(r.live){
+    const badge=el('span','save-position live-badge'+(p.inline?'':' summary-chip'),'实时'+(r.confidence==='高'?'':' · 附近'));
+    if(p.inline&&p.y-p.height/2<35)badge.classList.add('at-start');
+    badge.title=r.script+' · '+r.method;
+    p.el.append(badge);
+    return
+  }
   const label='存档 '+slotLabel(r)+(r.confidence==='高'?'':' · 附近');
   const badge=p.inline?button('','save-position slot-chip',()=>openPreview(r)):
     el('span','save-position summary-chip',label);
@@ -77,21 +86,21 @@ function applyLocations(records,warning=''){
   const jump=$('latestSave');
   jump.hidden=!newestLocation;
   if(newestLocation){
-    jump.textContent='最新 '+slotLabel(newestLocation)+(isLocated(newestLocation)?' ↗':' · 待核对');
+    jump.textContent='最新 #'+slotLabel(newestLocation)+(isLocated(newestLocation)?' ↗':' · 待核对');
     jump.title=locationName(newestLocation)+'\n'+previewTitle(newestLocation);
     jump.onclick=()=>isLocated(newestLocation)?focusLocation(newestLocation):openPreview(newestLocation)
   }
-  $('saveList').textContent='本机存档'+(warning?' !':records.length?' '+records.length:'');
+  $('saveList').textContent='本机存档'+(warning?' !':records.length?' ('+records.length+')':'');
   $('saveList').title=warning||'查看存档时间、剧情预览和节点位置';
   const row=activeSave();
   const changed=previous?.file!==row?.file||previous?.saved_at!==row?.saved_at||previous?.nodeId!==row?.nodeId;
-  const center=view==='guide'&&(first?!touchedChart:changed||previousPin!==pinnedSlot)&&
+  const center=view==='guide'&&!live.row&&(first?!touchedChart:changed||previousPin!==pinnedSlot)&&
     isLocated(row)&&!document.querySelector('dialog[open]');
   renderStatus();
   if(center){
     current=row.nodeId;full=true;$('actor').value='';render();locate(true)
   }else if(view!=='trial')render();
-  else renderList();
+  else {renderList();updateBaseMenu()}
   if($('saveOverview').open)showSaveRows();
   if($('previewDialog').open){
     const row=exportedPositions.find(r=>r.slot===previewSlot);

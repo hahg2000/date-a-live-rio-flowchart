@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "name": "d02_rinne_prep",
+  "description": "一周目短路线：从 6 月 27 日 1st/day02_01a「加油对象」选凛祢（index=2），校验进入 1st/day02_RINNE0，推进到 6 月 27 日地图 1（1st/day02_mp1）时保存检查点并暂停；地图地点一律手动点选，不按 down_key × index 自动选择。",
+  "start_hint": "推荐 Load Game_005.dat（或 #017 中同一位置）到 1st/day02_01a「加油对象」选项菜单；若停在选项前一句对话也可运行。注意：该路线只完成「去给凛祢加油」的 RINNE0 短场景并到达地图 1，不会建立 0x8100[32]/[33]；凛祢线实际解锁前提见 README/说明。",
+  "steps": [
+    {
+      "match": {
+        "target_id": "1st/day02_01a#0"
+      },
+      "action": "checkpoint",
+      "note": "在 1st/day02_01a「加油对象」选项前等待稳定并归档 #017"
+    },
+    {
+      "match": {
+        "target_id": "1st/day02_01a#0"
+      },
+      "action": "choose",
+      "index": 2,
+      "expected_script": "1st/day02_RINNE0",
+      "note": "选择 index=2「去给凛祢加油」；校验进入 1st/day02_RINNE0"
+    },
+    {
+      "match": {
+        "target_id": "1st/day02_mp1#0"
+      },
+      "action": "checkpoint",
+      "note": "触发 6 月 27 日地图 1 时先保存检查点；会在地图入口前的最后一句台词（fallback 触发点）归档，避免地图界面无法使用固定保存宏"
+    },
+    {
+      "match": {
+        "script": "1st/day02_mp1"
+      },
+      "action": "pause",
+      "message": "已到达并保存 6 月 27 日 · 地图 1 检查点。地图地点需手动点选；请完成手动选择后回到终端按 Enter 结束本轮路线。",
+      "then": "stop",
+      "beep": true,
+      "note": "禁止按 down_key × index 自动选地图；暂停提醒玩家手动点选地点"
+    }
+  ]
+}

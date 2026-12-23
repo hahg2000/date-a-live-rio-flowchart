@@ -1,6 +1,7 @@
-// A null pinned slot follows the latest save. No save state enters the trial.
+// A null pinned slot follows the latest save, independently of a frozen trial.
 let pinnedSlot=null, statusVisible=matchMedia('(min-width: 1250px)').matches;
-const activeSave=()=>exportedPositions.find(r=>r.slot===pinnedSlot)||newestLocation;
+const savedRow=()=>exportedPositions.find(r=>r.slot===pinnedSlot)||newestLocation;
+const activeSave=()=>view==='guide'&&live.row||savedRow();
 const saveGame=r=>Number(r?.script?.[0]);
 // A reused slot starts fresh. Old time-based bookmark notes remain available.
 const noteKey=r=>JSON.stringify([r.file,r.saved_at,r.mtime_ms??null]);
@@ -28,8 +29,92 @@ function noteEditor(r){
   };
   group.append(top,input);return group
 }
-const verdict=c=>c.fallback?'保底回退':c.ok==null?'未知':c.ok?'满足':'未满足';
-const grade=c=>c.fallback?'fallback':c.ok==null?'unknown':c.ok?'met':'unmet';
+// The exporter evaluates each predicate against current values, even before
+// the script reaches it. Keep those raw results intact for matching and trials.
+function firstStages(r,s,pc){
+  const day=r.prm?.[10]??Number(s.match(/^day0(\d)_/)?.[1]);
+  const rinne=/^day0[3-7]_rinne/.test(s);
+  const side=/^(nig|etc)_/.test(s);
+  const rank=day>4||day===4&&(side||/^day04_(mp[12]|0[234]|[a-z]+[1235])$/.test(s));
+  const withMenu=day>4||day===4&&(s==='day04_04'||/^day04_[a-z]+5$/.test(s)||
+    s==='day04_03'&&(pc==null||pc>=0x171));
+  // day05_01* precedes the map. Friday can also reuse a Thursday event.
+  const date=day>5||day===5&&(side||/^day05_(mp2|0[23]|[a-z]+[23])$/.test(s)||
+    /^day04_(origami1|touka2|yoshino2|kurumi2|kotori2)$/.test(s));
+  // day05_02 has dialogue before the progress tests and a separate failure
+  // passage after them. Prm[14] starts at 99 when the tests begin.
+  const route=day>5||day===5&&(/^day05_(03|[a-z]+3)$/.test(s)||
+    s==='day05_02'&&(pc==null?!!r.prm?.[14]:pc>=0x21d));
+  return {rank,with:withMenu,date,route,rinne:rinne||day>=3||s==='day02_rinne3'&&pc>=0x7ad,
+    special:rinne}
+}
+
+function displayChecks(r){
+  if(!r?.checks)return {};
+  const game=saveGame(r), s=scriptPath(r.script).slice(4);
+  const pc=r.lineOffset==null?null:Number(r.lineOffset);
+  const stages=game===1?firstStages(r,s,pc):null;
+  const prm=r.prm||{}, flags=r.flags_8100||[];
+  const result={};
+  for(const [key,raw] of Object.entries(r.checks)){
+    const c=result[key]={...raw};
+    const stage=key.replace(/\d+$/,''), i=Number(key.slice(stage.length));
+    if(flags[0]===1){c.pending='回想模式';continue}
+    if(game===1){
+      if(stages.special&&stage!=='rinne')c.pending='其他路线';
+      else if(!stages[stage])c.pending='后续阶段';
+      const missing=[];
+      if(stage==='date'||stage==='with'||stage==='rinne'){
+        for(const bit of c.flags_8100||[]){
+          if(flags[bit]!==0)continue;
+          const name=({29:'五人候选',32:'凛祢首日事件',33:'凛祢次日事件'})[bit]||firstCast[bit-22]+'候选';
+          missing.push(name+'旗标 0x8100['+bit+'] 需为 1，当前为 0')
+        }
+      }
+      if(stage==='date'){
+        const value=prm[17+i];
+        // A successful date increments 1 to 2 before the personal route
+        // test. Reapplying the map's == 1 here would mark it as failed.
+        if(!c.pending&&(stages.route||s==='day05_02')&&value===2&&flags[22+i]===1){
+          c.passed=true;
+          c.why=firstCast[i]+'的 6/30 约会已完成，Prm['+(17+i)+'] 从 1 增至 2。'
+        }else if(value!=null&&value!==1){
+          missing.push('6/29 约会进度 Prm['+(17+i)+'] 需为 1，当前为 '+value)
+        }
+      }
+      if(stage==='route'){
+        const progress=firstCast.map((_,j)=>prm[17+j]);
+        if(progress.every(x=>x!=null&&x!==2))missing.push('Prm[17–21] 至少有一项需等于 2，当前为 '+progress.join('、'));
+        if(prm[8]!=null&&prm[8]!==i+1)missing.push('Prm[8] 需为 '+paramValue(8,i+1)+'，当前为 '+paramValue(8,prm[8]))
+      }
+      if(c.pending==='后续阶段'&&stage==='rank'){
+        c.why='按当前分数预估，尚未进行 6/29 排名。\n'+(c.why||'')
+      }else if(c.pending&&c.fallback){
+        c.why='到达同行菜单时，若五个常规选项都未出现，才会保底回退到十香。'
+      }else if(!c.fallback&&!c.passed&&missing.length&&c.ok===false){
+        c.why=(c.pending?'按当前数值核对，后续仍可能改变。':'未满足的条件')+'\n'+missing.join('\n');
+        if(stage==='route')c.why+='\n'+firstCast[i]+'进度 Prm['+(17+i)+'] = '+(prm[17+i]??'未知')+' · Prm[8] = '+paramValue(8,prm[8])
+      }
+    }else if(game===2){
+      const route=s.match(/^60([1-7])_(\d\d)_/);
+      if(stage==='maria'){
+        if(/^00[1-8]_/.test(s)&&!(s==='008_00_00'&&pc>=0x10f3))c.pending='后续阶段'
+      }else if(stage==='route'||stage==='fail'){
+        if(!route&&s!=='800_00_00'&&!(s==='024_03_00'&&pc>=0x4a5))c.pending='后续阶段'
+      }else{
+        const actor=stage==='twin'?6:i+1;
+        if(route&&Number(route[1])!==actor)c.pending='其他路线';
+        else if(!route||!/[89]$/.test(route[2]))c.pending='后续阶段'
+      }
+    }else if(game===3&&!/^904_03_0[345]$/.test(s)&&!(s==='904_03_02'&&pc>=0x1352)){
+      c.pending=s==='904_03_01'?'其他路线':'后续阶段'
+    }
+  }
+  return result
+}
+
+const verdict=c=>c.pending||(c.passed?'已通过':c.fallback?'保底回退':c.ok==null?'未知':c.ok?'满足':'未满足');
+const grade=c=>c.pending?'pending':c.passed?'met':c.fallback?'fallback':c.ok==null?'unknown':c.ok?'met':'unmet';
 const checkHint=c=>[c.name+' · '+verdict(c),c.why,c.prerequisite,c.rule,c.source].filter(Boolean).join('\n');
 const paramLabel=(r,i)=>i===16?slot16Label(r):data.params[i];
 
@@ -40,8 +125,8 @@ function paramValue(i,value){
   return label?value+' · '+label:String(value)
 }
 
-function routeMatrix(gates,r,selected){
-  const checks=r.checks, table=el('table','route-matrix'), head=table.createTHead().insertRow();
+function routeMatrix(gates,r,checks,selected){
+  const table=el('table','route-matrix'), head=table.createTHead().insertRow();
   table.setAttribute('aria-label','角色路线条件');
   for(const title of ['角色','6/29','同行','6/30','个人线']){
     const th=el('th','',title);th.scope='col';head.append(th)
@@ -49,7 +134,8 @@ function routeMatrix(gates,r,selected){
   const rows=table.createTBody(), more=el('div','matrix-details');
   function control(key){
     const c=checks[key], detail=el('div','matrix-detail');
-    const b=button(verdict(c),'check-result '+grade(c),()=>{
+    const compact=c.pending==='后续阶段'&&key!=='rinne';
+    const b=button(compact?'—':verdict(c),'check-result '+grade(c),()=>{
       const opening=detail.hidden;
       for(const other of gates.querySelectorAll('[aria-expanded="true"]'))other.setAttribute('aria-expanded','false');
       for(const other of more.children)other.hidden=true;
@@ -78,21 +164,25 @@ function routeMatrix(gates,r,selected){
     who.scope='row';who.style.color=tones[i];row.append(who);
     for(const stage of ['rank','with','date','route']){
       const cell=row.insertCell(), b=control(stage+i);
-      if(stage==='route')b.append(el('small','',(r.prm[17+i]??'—')+' / '+(r.prm[8]??'—')));
+      if(stage==='route'&&!checks[stage+i].pending){
+        const match=r.prm[8]==null?'角色未知':r.prm[8]===i+1?'角色相符':'角色不符';
+        b.append(el('small','','进度 '+(r.prm[17+i]??'—')+'/2'),el('small','',match))
+      }
       cell.append(b)
     }
   });
   const rinne=el('div','rinne-gate','凛祢线入口');
   rinne.append(control('rinne'));
-  const note=el('small','matrix-note','6/29 按当前分数推算，后续用存档实值。');
+  const upcoming=Object.values(checks).some(c=>c.pending==='后续阶段');
+  const note=el('small','matrix-note',upcoming?'灰色横线表示后续阶段。':'');
   note.append(el('span','matrix-tip','点击或悬停查看判定。'));
-  gates.append(note,table,el('small','matrix-note','个人线数值为各自进度 Prm[17–21] / Prm[8]。'));
-  if(checks.with0.fallback)gates.append(el('small','fallback-note','十香保底回退 · 0x8100[22] = 0'));
+  gates.append(note,table,el('small','matrix-note','6/30 地图先判定约会，约会结束后再判定个人线。'));
+  if(!checks.with0.pending&&checks.with0.fallback)gates.append(el('small','fallback-note','十香保底回退 · 0x8100[22] = 0'));
   gates.append(rinne,more)
 }
 
 function slot16Label(r){
-  const s=r.script.replaceAll('\\','/').replace(/\.bin$/i,'').toLowerCase();
+  const s=scriptPath(r.script);
   const v=r.prm[16];
   if(saveGame(r)!==1)return '首作复用值 · 当前作品不使用';
   const events={'1st/day02_yoshino2':['四糸乃',3],'1st/day02_kurumi3':['狂三',4],'1st/day03_kotori1':['琴里',5]};
@@ -111,7 +201,7 @@ function slot16Label(r){
 
 function showStatus(open){
   statusVisible=open;
-  const enabled=view==='guide'&&!!activeSave()?.prm;
+  const enabled=view==='guide';
   $('toggleStatus').hidden=!enabled;
   $('saveStatus').hidden=!enabled||!open;
   $('toggleStatus').setAttribute('aria-expanded',String(enabled&&open));
@@ -120,6 +210,7 @@ function showStatus(open){
 }
 
 function selectStatus(r){
+  stopLive();
   pinnedSlot=r===newestLocation?null:r.slot;
   renderStatus();
   renderList();decorate();
@@ -128,20 +219,35 @@ function selectStatus(r){
 function renderStatus(){
   const r=activeSave(), body=$('statusBody'), menu=$('statusSlot');
   showStatus(statusVisible);
-  if(!r?.prm)return;
-  $('toggleStatus').textContent='存档状态 '+slotLabel(r);
-  menu.replaceChildren(new Option('跟随最新 · 存档 '+slotLabel(newestLocation),''),
-    ...exportedPositions.map(s=>new Option('存档 '+slotLabel(s)+' · '+s.saved_at,s.slot)));
-  menu.value=pinnedSlot??'';
+  if(menu.rowsSource!==exportedPositions){
+    menu.rowsSource=exportedPositions;
+    menu.replaceChildren(new Option('跟随最新'+(newestLocation?' · 存档 '+slotLabel(newestLocation):''),''),
+      new Option('实时跟随游戏','live'),
+      ...exportedPositions.map(s=>new Option('存档 '+slotLabel(s)+' · '+s.saved_at,s.slot)));
+    menu.options[1].title='先双击“启动实时服务.bat”，未连接时自动使用存档。'
+  }
+  menu.value=live.enabled?'live':pinnedSlot??'';
+  $('toggleStatus').textContent=r?.live?'实时状态':r?'存档状态 #'+slotLabel(r):'存档状态';
+  $('statusTitle').textContent=r?.live?'实时状态':'存档状态';
+  $('saveStatusImage').disabled=!r?.prm||$('saveStatusImage').hasAttribute('aria-busy');
+  $('printStatus').disabled=!r?.prm;
+  updateLiveNotice();
+  if(typeof updateCheckpointBar==='function')updateCheckpointBar();
+  if(!r?.prm){
+    body.replaceChildren(el('p','muted','暂无存档数据。可启动实时服务并选择“实时跟随游戏”。'));
+    delete body.dataset.version;
+    return
+  }
   const game=saveGame(r), prm=r.prm;
-  const same=body.dataset.version===noteKey(r);
+  const version=r.live?'live-'+game:noteKey(r);
+  const same=body.dataset.version===version;
   const oldNote=same&&$('saveNote');
   const editing=oldNote&&oldNote===document.activeElement;
   const selection=editing&&[oldNote.selectionStart,oldNote.selectionEnd];
   const state=new Map(same?[...body.querySelectorAll('details')].map(d=>[d.dataset.group,d.open]):[]);
   const selected=same?body.querySelector('[data-check][aria-expanded="true"]')?.dataset.check:null;
   const scroll=same?body.scrollTop:0;
-  body.dataset.version=noteKey(r);
+  body.dataset.version=version;
   body.replaceChildren();
   function section(title){
     const group=el('section','stat-section');
@@ -159,17 +265,20 @@ function renderStatus(){
     return line
   }
   const hero=el('div','save-identity');
-  hero.append(el('strong','',isLocated(r)?r.chapter+' · '+locationName(r):'位置待核对'),
-    el('small','',r.script+' · '+r.method),el('small','',r.saved_at+' · '+r.file));
+  const hasDate=game===1&&lookup.get(r.nodeId)?.map;
+  hero.append(el('strong','',isLocated(r)?(hasDate?'':r.chapter+' · ')+locationName(r):'位置待核对'),
+    el('small','',r.script+' · '+r.method),el('small',r.live?'live-offset':'',r.live?liveOffset(r):r.saved_at+' · '+r.file));
   const actions=el('div','row');
   const locate=button('定位节点 ↗','',()=>{focusLocation(r,true);if(innerWidth<1250)showStatus(false)});
   locate.disabled=!isLocated(r);
-  actions.append(locate,button('剧情预览','',()=>openPreview(r)));
+  actions.append(locate);
+  if(!r.live)actions.append(button('剧情预览','',()=>openPreview(r)));
   hero.append(actions);body.append(hero);
-  const preview=fold(hero,'存档原文预览'+(r.lineNumber?' · 第 '+r.lineNumber+' 条台词':''),'preview');
-  preview.append(el('div','save-text',r.preview||'暂无原文'));
-  if(r.lineOffset)preview.append(el('small','','台词偏移 '+r.lineOffset));
-  body.append(noteEditor(r));
+  const preview=fold(hero,r.live?(r.preview?'当前台词':'定位依据'):'存档原文预览'+(r.lineNumber?' · 第 '+r.lineNumber+' 条台词':''),'preview');
+  if(!r.live||r.preview)preview.append(el('div','save-text',r.preview||'暂无原文'));
+  if(r.live)preview.append(el('small','',r.anchor.kind+' · 锚点 '+hexOffset(r.anchor.offset)));
+  else if(r.lineOffset)preview.append(el('small','','台词偏移 '+r.lineOffset));
+  if(!r.live)body.append(noteEditor(r));
   if(game===1||game===2){
     const scores=section(game===1?'角色路线分与事件计数':'角色路线分 / 结局分');
     const grid=el('div','save-scores');
@@ -189,7 +298,7 @@ function renderStatus(){
   const shortNames={8:'当前事件角色',9:'前段角色',10:'当前天数',14:'路线选择',24:'地图 1 事件数',25:'地图 2 事件数',
     274:'章节或路线',275:'前段路线',276:'地图序号',277:'路线选择',282:'已完成事件',513:'地图状态',516:'章节',522:'结局计数 A',523:'结局计数 B'};
   for(const i of ids)keyParams.append(statLine(i,shortNames[i]||paramLabel(r,i)));
-  for(const [key,title] of [['flags_8100','0x8100 · 槽内旗标'],['flags_8200','0x8200 · 当前系统旗标']]){
+  for(const [key,title] of [['flags_8100',r.live?'0x8100 · 实时旗标':'0x8100 · 槽内旗标'],['flags_8200','0x8200 · 当前系统旗标']]){
     const flags=r[key],area=section(title);
     if(!Array.isArray(flags)){area.append(el('small','','未读取到旗标'));continue}
     const active=flags.flatMap((bit,i)=>bit?[i]:[]);
@@ -219,15 +328,16 @@ function renderStatus(){
       rest.querySelector('summary').title=scope;
       rest.append(el('small','',scope),bits(others))
     }
-    if(key==='flags_8200')area.append(el('small','','所有槽位共用当前 System.dat，旧档也会同步变化。'))
+    if(key==='flags_8200')area.append(el('small','',r.live?'来自游戏内存，仅用于系统条件和已看范围。':'所有槽位共用当前 System.dat，旧档也会同步变化。'))
   }
   const gates=section('路线与结局条件');
   gates.classList.add('stat-gates');
-  if(game===1&&r.checks?.rank0){
-    routeMatrix(gates,r,selected)
+  const checks=displayChecks(r);
+  if(game===1&&checks.rank0){
+    routeMatrix(gates,r,checks,selected)
   }else{
     gates.append(el('small','',r.checks?'仅检查所选存档在各分支处的条件。后续选择和计分仍会改变结果。':'暂无对应剧本的条件。'));
-    for(const [id,check] of Object.entries(r.checks||{})){
+    for(const [id,check] of Object.entries(checks)){
       const item=fold(gates,check.name,id),mark=el('span','check-result '+grade(check),verdict(check));
       item.querySelector('summary').append(mark);
       item.append(el('div','rule',check.rule),el('small','',check.source))
@@ -251,7 +361,7 @@ function renderStatus(){
 function paintConditions(){
   if(!plan)return;
   const row=activeSave();
-  const checks=row&&plan.game===saveGame(row)?row.checks:{};
+  const checks=row&&plan.game===saveGame(row)?displayChecks(row):{};
   for(const p of plan.items){
     const check=checks?.[p.check];
     const card=p.el;
@@ -259,20 +369,29 @@ function paintConditions(){
     function tag(c,inline=false){
       const text=verdict(c);
       const badge=el('span','condition-tag '+grade(c)+(inline?' answer-check':''),text);
-      badge.title='存档 '+slotLabel(row)+' · '+checkHint(c);
+      badge.title=(row.live?'实时状态':'存档 '+slotLabel(row))+' · '+checkHint(c);
       badge.setAttribute('aria-label',badge.title);return badge
     }
-    if(check)card.append(tag(check));
+    if(p.check){
+      const head=card.querySelector('.in-head')||card;
+      if(p.originalTitle===undefined)p.originalTitle=head.title;
+      head.title=check?[p.originalTitle,checkHint(check)].filter(Boolean).join('\n'):p.originalTitle;
+      if(check&&!check.pending)card.append(tag(check))
+    }
     if(p.ids.includes(id1('day04_03'))&&checks){
       for(const b of card.querySelectorAll('.pick')){
         const c=checks['with'+[0,2,4,1,3][b.dataset.option]];
-        if(c)b.append(tag(c,true))
+        if(!c||b.classList.contains('concealed'))continue;
+        if(c.pending)b.title=checkHint(c);
+        else b.append(tag(c,true))
       }
     }
   }
 }
 
 $('statusSlot').onchange=()=>{
+  if($('statusSlot').value==='live'){startLive();return}
+  stopLive();
   pinnedSlot=Number($('statusSlot').value)||null;
   const r=activeSave();
   if(isLocated(r))focusLocation(r,true);
@@ -286,8 +405,7 @@ $('toggleStatus').onclick=()=>{
 $('hideStatus').onclick=()=>{showStatus(false);$('toggleStatus').focus({preventScroll:true});placeWorld()};
 $('saveStatus').addEventListener('keydown',e=>{if(e.key==='Escape')$('hideStatus').click()});
 
-// A future Live Preview adapter can resolve script + text with StoryIndex.match
-// and pass only the resulting node ID. No save state, choices or history change.
+// Keep the existing node-only integration separate from the optional service.
 window.DALFlow=Object.freeze({
   showLiveNode(nodeId){
     if(!lookup.has(nodeId)||document.querySelector('dialog[open]'))return false;

@@ -29,6 +29,7 @@ const specific={
 };
 const stem=n=>n.id.slice(4).split('#')[0];
 function nodeName(n){
+  if(n.game===1&&n.map)return '6/'+(25+Number(stem(n)[4]))+' · '+n.title;
   if(stem(n)==='903_01_01')return n.id.endsWith('#0')?'第一次选择':'第二次选择';
   if(stem(n)==='606_13_23')return '八舞 · 夕弦';
   if(stem(n)==='606_13_50')return n.id.endsWith('#0')?'八舞 · 两人之间':'八舞 · 耶俱矢';
@@ -100,6 +101,14 @@ function diagram(w,h){
 function mapEvents(map,who){
   return lookup.get(map).items.filter(v=>v.text.endsWith(' · '+who))
 }
+// Map place result cards may not have a menu node (for example a direct scene
+// after choosing a location). They use their own place identity and must never
+// inherit the parent map node's id for checkpoint badges.
+function planNodeIds(p){
+  if(Array.isArray(p?.ids)&&p.ids.length)return p.ids;
+  if(p?.placeCard&&Array.isArray(p.placeMaps))return p.placeMaps;
+  return []
+}
 function eventMenus(map,who){
   return mapEvents(map,who).flatMap(v=>{
     if(!v.to)return [];
@@ -128,7 +137,7 @@ function firstAtlas(detail){
     let intro;
     if(d===1)intro=detail?null:prev;
     if(d===2){
-      const shared=middle(y+=detail?82:72,'6 月 26 日 · 共通剧情','1st/day01_02#scene','地图 2 后','scene-card');
+      const shared=middle(y+=detail?82:72,'6/26 · 地图 2 后的共通剧情','1st/day01_02#scene','','scene-card');
       join(prev,shared);prev=shared
     }
     if(d===2||d===3){
@@ -147,8 +156,9 @@ function firstAtlas(detail){
         y+=detail?86:78;
         const visits=source.items.map((option,j)=>{
           const dest=lookup.get(option.to);
-          return box(336+j*194,y,String.fromCharCode(65+j)+' · '+dest.title,
-            '','role scene-card',[dest.id],176,49,['十香','折纸','凛祢'][j])
+          const visit=box(336+j*194,y,String.fromCharCode(65+j)+' · '+dest.title,
+            '','role scene-card',[dest.id],176,49,['十香','折纸','凛祢'][j]);
+          visit.answer=[source.id,j];return visit
         });
         split(intro,visits);
         prev=middle(y+=detail?80:65,'加油后汇合','1st/day02_01b#scene','','scene-card');
@@ -163,15 +173,17 @@ function firstAtlas(detail){
     for(let i=0;i<rowAt;i++){
       const map=maps[i];
       if(detail){
-        const gate=middle(y+=83,'地图 '+(i+1)+' · 选择地点',map,'含支线地点，点击查看');
+        const gate=middle(y+=83,nodeName(lookup.get(map))+' · 选择地点',map);
         if(Array.isArray(prev))join(prev,gate);else link(prev,gate);
         prev=gate;
       }
       const collection=detail?[map]:maps;
       y+=detail?84:68;
-      if(!detail||!i)date(y-14,'6 / '+(25+d));
-      if(!detail)box(64,y+16,'两张地图','','choice tiny',maps,96,27);
-      else label(64,y+16,'地图 '+(i+1));
+      if(detail)label(64,y,nodeName(lookup.get(map)));
+      else{
+        date(y-14,'6 / '+(25+d));
+        box(64,y+16,'两张地图','','choice tiny',maps,96,27)
+      }
       const row=[];
       for(const [col,a] of who.entries()){
         const places=collection.flatMap(k=>mapEvents(k,a).map(v=>v.text.split(' · ')[0]));
@@ -180,8 +192,13 @@ function firstAtlas(detail){
         const refs=collection.filter(k=>mapEvents(k,a).length);
         if(d===3&&a==='狂三'&&!detail)ids.push(id1('day03_KURUMI3'));
         const text=[...new Set(places)].join(' / ').replace('物理准备室 / 校门口 / 高台','物理准备室等 3 处');
-        const refsForBox=detail&&ids.length>1?ids.slice(0,1):ids;
-        const p=role(xs[col]??special,y,a,text,refsForBox.length?refsForBox:refs,152);
+        const cardIds=detail&&ids.length>1?ids.slice(0,1):ids;
+        const p=role(xs[col]??special,y,a,text,cardIds,152);
+        p.placeMaps=refs;
+        if(!cardIds.length){
+          p.placeCard=true;
+          p.placeId=(refs[0]||collection[0]?.id||'map')+'@place:'+a;
+        }
         if(d===4)p.check='rank'+col;
         if(text.length>10)p.kind+=' long';
         if(!ids.length)p.kind+=' place';
@@ -193,6 +210,7 @@ function firstAtlas(detail){
         y+=78;
         const follow=i?role(xs[0],y,'十香','荡秋千后',id1('day03_TOUKA2',1)):
           role(xs[1],y,'折纸','出声叫她后',id1('day03_ORIGAMI1',1));
+        follow.answer=[follow.ids[0].replace('#1','#0'),0];
         const merge=middle(y,i?'日末汇合':'其他分支',[],'','ghost',530,140);
         join(row,merge);link(row.find(p=>p.who===follow.who),follow,'conditional');
         prev=[merge,follow];
@@ -218,7 +236,7 @@ function firstAtlas(detail){
       const ids=eventMenus(firstMap(5,2),a);
       const locs=mapEvents(firstMap(5,2),a).map(k=>k.text.split(' · ')[0]);
       const p=role(xs[i],y+85,a,locs.join(' / '),ids.length?ids:firstMap(5,2),156);
-      p.lastMap=true;p.check='date'+i;return p
+      p.placeMaps=[firstMap(5,2)];p.lastMap=true;p.check='date'+i;return p
     });
     split(m,optional,'conditional');prev=optional;y+=85;
   }
@@ -233,6 +251,7 @@ function firstAtlas(detail){
     const id=id1('day05_'+codes[i]+'3');
     const ids=detail?[id]:[id,...eventMenus(firstMap(5,2),a).filter(v=>v.includes('day05'))];
     const p=role(xs[i],y,a,detail?'个人线 · 关键对话':lastStops[i],ids,152,a+'线');
+    if(!detail)p.stops=[firstMap(4,i===1?2:1),firstMap(5,2)];
     p.check='route'+i;
     link(detail?prev[i]:choice,p,'route',a);
     return p
@@ -249,14 +268,17 @@ function firstAtlas(detail){
   date(y+=detail?80:72,'7 / 2','最终来电');
   const calls=firstCast.map((a,i)=>{
     const b=role(xs[i],y,a,'接 / 不接',id1('day07_'+codes[i]+'1'),146,a+' · 来电');
+    b.walkthrough=true;
     link(individual[i],b,'route',a);return b
   });
   const r4=end(special,y,'真结局','选择「这样不行」','good',r3.ids,166,'凛祢');
+  r4.answer=[r3.ids[0],1];
   link(r3,r4,'special','凛祢');
   date(y+=72,'结局','五条常规线');
   calls.forEach((b,i)=>{
     const pair=[end(xs[i]-39,y,'好结局','不接','good',b.ids,73,b.who),
                 end(xs[i]+39,y,'FLAG','接','flag',b.ids,73,b.who)];
+    pair.forEach((p,j)=>p.answer=[b.ids[0],1-j]);
     split(b,pair);
   });
   const gallery=end(special,y,'IF 结局','回忆 205','flag',[],147,'凛祢');
@@ -300,7 +322,8 @@ function secondAtlas(detail){
     y+=detail?83:66;
     prev=secondCast.map((a,j)=>{
       const ids=eventMenus(map,a),loc=mapEvents(map,a)[0].text.split(' · ')[0];
-      return role(xs[j],y,a,loc,ids,134)
+      const p=role(xs[j],y,a,loc,ids,134);
+      p.placeMaps=[map];return p
     });
     split(head,prev);
     if(detail&&i<2){
@@ -387,7 +410,7 @@ function thirdAtlas(detail){
     const characters=i?['折纸','夕弦与美九','四糸乃与琴里','十香','狂三与耶俱矢']:['四糸乃与耶俱矢','夕弦与十香','鞠亚与凛祢','折纸与狂三','琴里与美九'];
     const row=which.map((j,k)=>{
       const p=box(c+(k-2)*179,y+(detail?83:65),characters[k],lookup.get(id).items[j].text,'',id,159,48);
-      p.place=j;return p
+      p.place=j;p.placeMaps=[id];return p
     });
     split(gate,row);
     y+=detail?164:125;
@@ -400,8 +423,10 @@ function thirdAtlas(detail){
   const q2=main(y+=detail?88:72,'第二次选择',second,'A / B · 影响最终分流','choice');
   link(q1,q2);
   const q3=main(y+=detail?88:72,'第三次选择',third,'A 继续　/　B 提前结束','gate');
+  q3.walkthrough=true;
   link(q2,q3);
   const stop=end(941,y,'坏结局','第三次选 B','bad',third,165,'');
+  stop.answer=[third,1];
   link(q3,stop,'conditional','',true);
   date(y+=detail?90:76,'第 4 天','最终分歧');
   const q4=main(y,'最后的选择',last,'结合前一天的选择判定','gate');
@@ -410,6 +435,7 @@ function thirdAtlas(detail){
   const ways=[['真结局','B · B · A · A · A'],['或守结局','B · B · A · A · B'],['鞠奈结局','B · B · B · A · B'],['凛绪与凛祢','B · A · B · A · B']];
   y+=detail?110:82;
   const row=ways.map(([t,s],i)=>box(222+i*229,y,t,s,i?'flag':'good',ids,185,54));
+  row.forEach(p=>p.walkthrough=true);
   row[1].check='end1';row[2].check='end0';row[3].check='end2';
   split(q4,row);
   label(c,y+52,'字母为攻略示例，存档条件按剧本中的严格大于判定');
@@ -419,18 +445,26 @@ function thirdAtlas(detail){
 function decorate(){
   if(!plan)return;
   const a=$('actor').value;
+  const evidence=currentEvidence();
   for(const p of plan.items){
     const b=p.el;
-    if(!b||!p.ids.length)continue;
+    if(!b||(!p.ids.length&&!p.placeCard))continue;
+    paintCaption(p);
     b.querySelectorAll('.via').forEach(e=>e.remove());
-    const read=p.ids.some(id=>{
+    const includesChoice=(id,i)=>{
       const n=lookup.get(id);
       if(p.kind.includes('good')||p.kind.includes('flag')||p.kind.includes('bad'))return false;
-      if(p.place!==undefined)return marks.has(id+':'+p.place);
-      if(n.map&&p.who)return n.items.some((item,i)=>item.text.endsWith(' · '+p.who)&&marks.has(id+':'+i));
-      return progress(n)>0;
-    });
-    if(view!=='trial'&&read&&!p.inline)b.append(el('span','via','✓'));
+      if(p.place!==undefined)return i===p.place;
+      return !n.map||!p.who||n.items[i].actor===p.who
+    };
+    if(view!=='trial'&&!p.inline){
+      const contains=set=>planNodeIds(p).some(id=>lookup.get(id).items.some((_,i)=>includesChoice(id,i)&&set.has(id+':'+i)));
+      if(contains(evidence)){
+        const tag=el('span','via from-save','●');
+        tag.title=evidenceLabel(activeSave());
+        b.append(tag)
+      }
+    }
     b.classList.toggle('chosen',p===positionOf(current));
     b.classList.toggle('dim',!!(a&&p.who&&p.who!==a));
     b.classList.toggle('highlight',!!a&&p.who===a);
@@ -439,15 +473,16 @@ function decorate(){
     edge.el.style.opacity=a&&edge.who&&a!==edge.who?'.19':'1';
     edge.el.setAttribute('stroke-width',a&&edge.who===a?'3.5':'1.8')
   }
-  if(view==='trial'){paintTrial();return}
-  paintMarks();
+  if(view==='trial'){clearCheckpointBadges();paintTrial();return}
+  paintMarks(evidence);
   markCurrentSave();
   paintConditions();
+  if(view==='guide')paintCheckpoints();else clearCheckpointBadges();
   if(view==='copies')assistant.render()
 }
 function positionOf(id){
   if(!plan)return;
-  const choices=plan.items.filter(p=>p.ids.includes(id));
+  const choices=plan.items.filter(p=>planNodeIds(p).includes(id));
   if(lookup.get(id)?.map)return choices.find(p=>!p.who&&p.place===undefined)||choices[0];
   return choices.find(p=>!p.kind.includes('tiny'))||choices[0]
 }
@@ -485,18 +520,19 @@ function drawAtlas(){
       Object.assign(card.style,{left:(x-width/2)+'px',top:(y-height/2)+'px',width:width+'px',height:height+'px'});
       world.append(card);continue
     }
+    const navIds=planNodeIds(p);
     const cls=kind.startsWith('label')?'flowlabel '+kind:kind==='band'?'band':'flowbox '+kind;
-    const node=ids.length?button('',cls,()=>jumpOnAtlas(ids[0])):el('div',cls);
+    const node=navIds.length?button('',cls,()=>jumpOnAtlas(navIds[0])):el('div',cls);
     p.el=node;
     node.style.left=(x-width/2)+'px';node.style.top=(y-height/2)+'px';
     node.style.width=width+'px';node.style.height=height+'px';
     if(kind.includes('role'))node.style.setProperty('--tone',tones[actors.indexOf(who)]);
-    if(title)node.append(el('span','',title));
-    if(sub)node.append(el('small','',sub));
-    if(ids.length){
-      const risk=!kind.includes('good')&&ids.some(id=>!!earlyEnds[stem(lookup.get(id))]);
+    if(title)node.append(p.caption=el('span','',title));
+    if(sub)node.append(p.subtitle=el('small','',sub));
+    if(navIds.length){
+      const risk=!kind.includes('good')&&navIds.some(id=>!!earlyEnds[stem(lookup.get(id))]);
       if(risk)node.classList.add('risk');
-      node.title=ids.map(id=>lookup.get(id).chapter+' · '+nodeName(lookup.get(id))).join(' / ')+(risk?' · 含坏结局选项':'');
+      node.title=navIds.map(id=>lookup.get(id).chapter+' · '+nodeName(lookup.get(id))).join(' / ')+(risk?' · 含坏结局选项':'');
       node.setAttribute('aria-label',title+' '+sub+' '+node.title);
       node.onfocus=()=>{if(node.matches(':focus-visible'))panTo(p,false)};
     }

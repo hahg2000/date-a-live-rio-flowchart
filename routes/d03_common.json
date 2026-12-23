@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "name": "d03_common",
+  "description": "一周目 6 月 28 日共同剧情短路线：覆盖 1st/day03_01b#0（选探望四糸乃）、1st/day03_YOSHINO0#0（依次调查床底下/更衣室/医务官办公桌）、1st/day03_01c2#0（选吃十香便当）、1st/day03_TOUKA1#0（地图 1 手动选走廊·十香后选去帮忙），并在 1st/day03_mp1 与 1st/day03_mp2 前保存检查点并暂停手动点选地图。",
+  "start_hint": "需要一周目 Prm[1] == 1 的 6 月 28 日存档/检查点（例如 1st/day03_01a 或 1st/day03_01b；推荐在 1st/day03_01b 选项菜单已打开时存档并 Load）。Prm[1] == 1 表示前一天地图 2 选过支线后再进入主线，否则 YOSHINO0 后会走 day03_01c1，不会出现 day03_01c2；本路线在 day03_01b 选择时用 expected_prm 校验 Prm[1]=1，不符会立即停发键报警。",
+  "steps": [
+    {
+      "match": {
+        "target_id": "1st/day03_01b#0"
+      },
+      "action": "checkpoint",
+      "note": "在 6 月 28 日共同剧情 01 选项前等待稳定并归档 #017"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_01b#0"
+      },
+      "action": "choose",
+      "index": 0,
+      "expected_script": "1st/day03_YOSHINO0",
+      "expected_prm": {
+        "1": 1
+      },
+      "note": "选择 index=0「去〈佛拉克西纳斯〉探望四糸乃」；校验进入 day03_YOSHINO0 且 Prm[1]=1"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_YOSHINO0#0"
+      },
+      "action": "checkpoint",
+      "note": "在 day03_YOSHINO0 调查选项前等待稳定并归档 #017"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_YOSHINO0#0"
+      },
+      "action": "choose",
+      "index": 0,
+      "expected_script": "1st/day03_YOSHINO0",
+      "note": "调查选项第 1 轮：index=0「调查床底下」；脚本仍在 day03_YOSHINO0 并回到同一调查菜单"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_YOSHINO0#0"
+      },
+      "action": "choose",
+      "index": 1,
+      "expected_script": "1st/day03_YOSHINO0",
+      "note": "调查选项第 2 轮：index=1「调查更衣室」；脚本仍在 day03_YOSHINO0（默认选项前自动存档会按新旗标状态再归档）"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_YOSHINO0#0"
+      },
+      "action": "choose",
+      "index": 2,
+      "expected_script": "1st/day03_YOSHINO0",
+      "note": "调查选项第 3 轮：index=2「调查医务官的办公桌」；三项调查完成后进入共同剧情 02"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_01c2#0"
+      },
+      "action": "checkpoint",
+      "note": "在 day03_01c2 共同剧情 02 选项前等待稳定并归档 #017"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_01c2#0"
+      },
+      "action": "choose",
+      "index": 0,
+      "expected_script": "1st/day03_01c2t",
+      "note": "选择安全项 index=0「吃十香做的便当」（index=1 提议凛祢便当会坏结局）；校验进入 day03_01c2t"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_mp1#0"
+      },
+      "action": "checkpoint",
+      "note": "触发 6 月 28 日地图 1 时先保存检查点；在进入地图前最后一句台词（1st/day03_01d 的 fallback 触发点）归档，随后推进到地图界面暂停"
+    },
+    {
+      "match": {
+        "script": "1st/day03_mp1"
+      },
+      "action": "pause",
+      "message": "已保存 6 月 28 日 · 地图 1 检查点。请手动点选地图 1 的「走廊 · 十香」（不要用其他地点，否则后续分支不匹配）；在游戏里点选后回到终端按 Enter 继续。",
+      "beep": true,
+      "note": "地图 1 禁止自动按 down_key × index；手动选走廊·十香后脚本继续处理 day03_TOUKA1"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_TOUKA1#0"
+      },
+      "action": "checkpoint",
+      "note": "在 day03_TOUKA1 十香选项前等待稳定并归档 #017"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_TOUKA1#0"
+      },
+      "action": "choose",
+      "index": 0,
+      "expected_script": "1st/day03_TOUKA1",
+      "note": "选择 safe 项 index=0「还是去帮忙吧」；随后自动推进十香事件收尾并进入地图 2"
+    },
+    {
+      "match": {
+        "target_id": "1st/day03_mp2#0"
+      },
+      "action": "checkpoint",
+      "note": "触发 6 月 28 日地图 2 时先保存检查点；在 1st/day03_TOUKA1 收尾最后一句台词（day03_mp2 的 fallback 触发点）归档，随后推进到地图界面暂停"
+    },
+    {
+      "match": {
+        "script": "1st/day03_mp2"
+      },
+      "action": "pause",
+      "message": "已保存 6 月 28 日 · 地图 2 检查点。地图地点需手动点选；请完成手动选择后回到终端按 Enter 结束本轮路线。",
+      "then": "stop",
+      "beep": true,
+      "note": "地图 2 禁止自动按 down_key × index；暂停提醒玩家手动点选地点后结束路线"
+    }
+  ]
+}

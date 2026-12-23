@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "name": "test_one_choice",
+  "description": "一周目现成可进的 MVP 闭环：从 1st/day02_01a（Game_005.dat「加油对象」选项）开始，停下归档检查点 → 选择 index 0 → 推进后续普通对话 → 到 6 月 27 日地图 1 暂停并停止。",
+  "start_hint": "可直接 Load 一周目 6 号存档 Game_005.dat（1st/day02_01a「加油对象」选项）；也可把 Game_005.dat 复制为 Game_016.dat 后 Load #017。自动检查点只会覆盖 #017，不会修改 Game_005.dat；测试前仍建议先备份正式存档。",
+  "steps": [
+    {
+      "match": {
+        "target_id": "1st/day02_01a#0"
+      },
+      "action": "checkpoint",
+      "note": "在 1st/day02_01a「加油对象」选项前等待 0.5 秒稳定，然后保存 #017 并归档检查点"
+    },
+    {
+      "match": {
+        "target_id": "1st/day02_01a#0"
+      },
+      "action": "choose",
+      "index": 0,
+      "expected_script": "1st/day02_TOUKA0",
+      "note": "选择 index=0「去给十香加油」；校验进入 1st/day02_TOUKA0"
+    },
+    {
+      "match": {
+        "target_id": "1st/day02_mp1#0"
+      },
+      "action": "stop",
+      "message": "已到达 6 月 27 日 · 地图 1，MVP 测试闭环完成",
+      "beep": true
+    }
+  ]
+}
