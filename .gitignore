@@ -34,13 +34,11 @@ saves.js
 /output/
 /路线图/
 
-# Auto-checkpoint archives, index and machine-local config
+# Checkpoint archives, index and machine-local config
 /checkpoints/
 /checkpoints.json
-/checkpoint_targets.json
 /checkpoint_config.json
-/.checkpoint_calibrating
-/runner_config.json
+/app/.early_rules_cache.json
 
 # Development environment
 __pycache__/

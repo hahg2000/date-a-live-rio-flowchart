@@ -12,7 +12,7 @@ _WIDTHS = (
     "a01a11a518000811"  # 50
     "7893889292373154"  # 60
     "b022--c1446a5a15"  # 70
-    "a18a025c34651413"  # 80
+    "a18a025c34651013"  # 80 (0x8D is a zero-argument map marker in PC scripts)
     "331"               # 90
 )
 U32 = struct.Struct("<I")

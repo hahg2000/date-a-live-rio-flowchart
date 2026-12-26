@@ -1,12 +1,10 @@
 /* The chart shows one position. The directory keeps the complete slot index. */
-#latestSave,.toc-slot.selected,.save-position{
+.toc-slot.selected,.save-position{
   color:#924611;background:#fff1cc;border-color:#e7bd6a;font-weight:700
 }
-#latestSave::before{content:'';display:inline-block;width:7px;height:7px;background:#d88220;border-radius:50%;margin-right:5px}
-#latestSave:hover{background:#ffe4ab}
 .toc-slot{font-weight:700;font-size:12px;border-radius:7px;background:#e0f5f1;color:#07695c;padding:2px 6px;font-variant-numeric:tabular-nums}
 .responses:empty{display:none}
-.scene-card .in-head{border-radius:11px}
+.scene-card .in-head{height:100%;border-radius:13px}
 .save-position{position:absolute;top:-33px;left:50%;transform:translateX(-50%);display:inline-flex;align-items:center;gap:7px;white-space:nowrap;padding:4px 9px;font-size:13px;line-height:18px;border:1px solid #ebbc69;border-radius:8px;box-shadow:0 2px 6px #75400013;font-variant-numeric:tabular-nums}
 .save-position:hover{background:#ffe4ab;border-color:#e7bd6a}
 .save-position.at-start{top:auto;bottom:-33px}

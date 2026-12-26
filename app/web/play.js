@@ -1,14 +1,111 @@
 // Shared rendering for the guide, the isolated trial and the local assistant.
 const lastStops=['校门口 → 车站前','神社 → 住宅街','楼梯平台 → 校门口','教室 → 教室','走廊 → 走廊'];
 const map4a=firstMap(4,1),map4b=firstMap(4,2),map5=firstMap(5,2);
-function jumpOnAtlas(id){
+const brokenRouteNote='非入线事件：选择后无法进入个人线，将触发共通坏结局（Memory 159）';
+const endingRules=(typeof data!=='undefined'&&data&&data.endingRules)||null;
+const independentEndings=endingRules?.independent||{};
+const independentEnding=(id,i)=>independentEndings[id+':'+i]||null;
+const isBrokenRoute=(n,i)=>n?.id===map5&&!!n.items?.[i]?.event?.startsWith('1st/day04_');
+const isMemory159Option=(n,i)=>!!endingRules?.memory159Options?.[n?.id]?.includes(i);
+function endingOptionNote(n,i){
+  if(!n)return '';
+  const independent=independentEnding(n.id,i);
+  if(independent)return '独立 BE：'+independent.script+'（'+independent.name+'） · 不进入 Memory 159';
+  if(isBrokenRoute(n,i)||isMemory159Option(n,i))return brokenRouteNote;
+  if(n.game===3&&stem(n)==='903_02_01'&&i===1)
+    return '独立 BE：3rd/903_03_01（第三次选 B） · 不进入 Memory 159';
+  if(n.game!==1)return '';
+  const s=stem(n);
+  if(s==='day04_TOUKA2')
+    return '6/29 两选项主线相同，不直接触发 BE；若 6/29·地图 1 为折纸且地图 2 未选折纸，将进入共通坏结局（Memory 159）';
+  if(['day04_YOSHINO2','day04_KOTORI2','day04_KURUMI2'].includes(s))
+    return '若 6/29·地图 1 为折纸且地图 2 未选折纸，将进入共通坏结局（Memory 159）';
+  if(s==='day04_ORIGAMI1')
+    return '若 6/29·地图 2 未继续选折纸，将进入共通坏结局（Memory 159）';
+  if(n.id===map5&&n.items?.[i]?.event?.startsWith('1st/day05_'))
+    return '若 6/29 未取得对应角色进度 1，将无法进入个人线并触发共通坏结局（Memory 159）';
+  if(s==='day05_ORIGAMI2')
+    return '需 6/29·地图 2 已选折纸；否则进入共通坏结局（Memory 159）';
+  if(['day05_TOUKA2','day05_KOTORI2','day05_YOSHINO2','day05_KURUMI2'].includes(s))
+    return '若 6/29 未取得对应角色进度 1，将触发共通坏结局（Memory 159）';
+  return ''
+}
+const roundActorByCode={KURUMI:'狂三',KOTORI:'琴里',RINNE:'凛祢'};
+const companionCast=['十香','四糸乃','琴里','折纸','狂三'];
+// Same playthrough gates as the trial view, read from the active save slot.
+function roundLocksFromRow(row){
+  const flags=Array.isArray(row?.flags_8100)?row.flags_8100:null;
+  if(!flags||flags.length<30||flags[28]==null||flags[29]==null)return null;
+  const locked={};
+  if(Number(flags[29])!==1){locked['狂三']='首轮尚未开放';locked['琴里']='首轮尚未开放'}
+  if(Number(flags[28])!==1)locked['凛祢']='需先集齐五人好结局和 FLAG';
+  return locked
+}
+function roundLockReason(n,optionIndex,locks){
+  if(!locks||!n||n.game!==1)return '';
+  if(n.map){
+    const actor=n.items?.[optionIndex]?.actor;
+    return actor&&locks[actor]||''
+  }
+  const s=stem(n).toUpperCase();
+  if(s==='DAY04_03'){
+    const actor=companionCast[optionIndex];
+    return actor&&locks[actor]||''
+  }
+  for(const [code,actor] of Object.entries(roundActorByCode))
+    if(s.includes(code))return locks[actor]||'';
+  return ''
+}
+// Node-level playthrough gate. A card is round-locked only when one of its real
+// decision nodes needs 0x8100[28]/[29] that the current save lacks — never just
+// because its actor label is 凛祢/琴里/狂三. Common scenes (e.g. the 6/27 Rinne
+// cheer scene) are absent from data.roundGates and stay reachable.
+function roundGateFlags(row){
+  return Array.isArray(row?.flags_8100)?row.flags_8100:null
+}
+function cardRoundLock(p,flags){
+  const gates=(typeof data!=='undefined'&&data&&data.roundGates)||{};
+  if(!flags||!p)return '';
+  const keys=new Set();
+  // Only an actor-specific card aggregates its picks; a whole-map hub (no who)
+  // lists every place and must not be greyed just because some places are gated.
+  if(p.el&&p.who)for(const b of p.el.querySelectorAll('.pick[data-node]')){
+    const id=b.dataset.node,n=lookup.get(id);
+    keys.add(n?.map?id+':'+b.dataset.option:id)
+  }
+  for(const id of planNodeIds(p))keys.add(id);
+  for(const k of keys){
+    const need=gates[k];
+    if(!need)continue;
+    for(const f of need){
+      if(Number(flags[f])!==1)
+        return f===28?'需先集齐五人好结局和 FLAG（0x8100[28]=1）':'首轮尚未开放（0x8100[29]=1）'
+    }
+  }
+  return ''
+}
+function optionRoundLock(id,i,flags){
+  const gates=(typeof data!=='undefined'&&data&&data.roundGates)||{};
+  if(!flags)return '';
+  const n=lookup.get(id);
+  const need=gates[n?.map?id+':'+i:id];
+  if(!need)return '';
+  for(const f of need){
+    if(Number(flags[f])!==1)
+      return f===28?'需先集齐五人好结局和 FLAG（0x8100[28]=1）':'首轮尚未开放（0x8100[29]=1）'
+  }
+  return ''
+}
+function jumpOnAtlas(id,{keepZoom=false}={}){
+  const savedZoom=keepZoom?zoom:null;
   current=id;
   if(view!=='trial')persist();
   full=true;
   if(plan?.game!==selected().game)$('toc').replaceChildren();
   render();
+  if(savedZoom!==null&&zoom!==savedZoom){zoom=savedZoom;placeWorld()}
   if(innerWidth<=820)stage.scrollIntoView({block:'center'});
-  locate(true)
+  locate(true,keepZoom)
 }
 
 // Marking is opt-in and never calls the simulation or changes the pinned save.
@@ -23,8 +120,85 @@ function toggleSeen(n,i){
   if(marks.has(k))marks.delete(k);else marks.add(k);
   persist();render()
 }
+// Only unanimous save deductions form a route. An ambiguous segment stays
+// unlit instead of being drawn as if the game had confirmed it.
+function derivedRouteFocus(evidence){
+  const empty={active:false,edges:new Set(),cards:new Set()};
+  if(!plan||!evidence?.size)return empty;
+  const confirmed=new Map();
+  for(const key of evidence.keys()){
+    const cut=key.lastIndexOf(':');
+    if(cut<1)continue;
+    const id=key.slice(0,cut),opt=Number(key.slice(cut+1));
+    const n=lookup.get(id);
+    if(!n?.items?.[opt])continue;
+    if(!confirmed.has(id))confirmed.set(id,new Set());
+    confirmed.get(id).add(opt)
+  }
+  if(!confirmed.size)return empty;
+  const itemNodes=new Map();
+  const nodesOf=p=>{
+    if(itemNodes.has(p))return itemNodes.get(p);
+    const ids=new Set(planNodeIds(p));
+    if(p.el)for(const b of p.el.querySelectorAll('.pick[data-node]'))ids.add(b.dataset.node);
+    itemNodes.set(p,ids);return ids
+  };
+  const choices=new Map();
+  for(const p of plan.items){
+    const ids=nodesOf(p),list=[];
+    for(const id of ids)for(const opt of confirmed.get(id)||[]){
+      const n=lookup.get(id),v=n.items[opt];
+      if(v)list.push({id,opt,n,v})
+    }
+    if(list.length)choices.set(p,list)
+  }
+  const outgoing=new Map();
+  for(const edge of plan.paths){
+    if(!outgoing.has(edge.a))outgoing.set(edge.a,[]);
+    outgoing.get(edge.a).push(edge)
+  }
+  const hasNode=(item,id)=>!!id&&nodesOf(item).has(id);
+  const matches=(edge,c)=>{
+    const {id,opt,n,v}=c,b=edge.b;
+    if(v.to&&hasNode(b,v.to))return 2;
+    if(n.map&&v.actor&&b.who===v.actor&&(b.placeMaps||[]).includes(id))return 2;
+    if(Array.isArray(v.next)&&v.next.some(to=>hasNode(b,to)))return 1;
+    if(!n.map&&!v.to&&Array.isArray(n.next)&&n.next.some(to=>hasNode(b,to)))return 1;
+    return 0
+  };
+  const edges=new Set(),cards=new Set(),selected=new Set();
+  for(const [p,list] of choices){
+    const outs=outgoing.get(p)||[];
+    if(!outs.length)continue;
+    const hit=new Set();
+    for(const edge of outs){
+      let kind=0;
+      for(const c of list)kind=Math.max(kind,matches(edge,c));
+      if(!kind)continue;
+      hit.add(edge);edges.add(edge);
+      // Only a real branch target continues the route; reaching a common
+      // merge scene stops the highlight at the convergence card.
+      if(kind===2)selected.add(edge.b)
+    }
+    if(hit.size&&outs.length>1)
+      for(const edge of outs)if(!hit.has(edge))cards.add(edge.b);
+    if(list.some(c=>!c.n.map))selected.add(p)
+  }
+  for(const p of selected){
+    const outs=outgoing.get(p)||[];
+    // Reaching a menu proves its incoming edge only. Stop at the save
+    // until its own answer is established by the script/line and state.
+    const here=activeSave()?.nodeId;
+    if(here&&hasNode(p,here)&&!confirmed.has(here))continue;
+    if(outs.length===1)edges.add(outs[0])
+  }
+  for(const p of selected)cards.delete(p);
+  for(const edge of edges)cards.delete(edge.b);
+  return {active:edges.size>0,edges,cards}
+}
 function paintMarks(evidence,row=activeSave()){
   const trial=view==='trial',label=evidence.size?evidenceLabel(row):'';
+  const roundLocks=trial?null:roundLocksFromRow(row);
   const edit=$('editSeen');
   edit.hidden=view!=='guide'||!full;
   if(edit.hidden)editingSeen=false;
@@ -40,29 +214,38 @@ function paintMarks(evidence,row=activeSave()){
     for(const b of options){
       const {node,option}=b.dataset, k=node+':'+option;
       const proof=evidence.get(k), history=revealed?.get(k);
+      const n=lookup.get(node);
+      const lockReason=roundLockReason(n,Number(option),roundLocks);
+      const ambiguity=evidence.ambiguity?.get(node);
       const titleOnly=!proof&&history?.titleOnly;
       const hidden=!canShow(node,option)&&!proof;
       if(!hidden)count++;
-      if(proof)hits.push(lookup.get(node).items[option].text+' · '+proof);
+      if(proof)hits.push(displayText(lookup.get(node).items[option].text)+' · '+proof);
       b.classList.toggle('inferred',!!proof);
+      b.classList.toggle('conflict',!!lockReason&&!proof);
       b.classList.toggle('concealed',hidden);
       b.classList.toggle('title-only',!!titleOnly);
-      if(!trial)b.disabled=!editingSeen;
+      if(!trial)b.disabled=!editingSeen||(!!lockReason&&!proof);
       if(editingSeen)b.setAttribute('aria-pressed',String(marks.has(k)));
       else b.removeAttribute('aria-pressed');
       const action=editingSeen?(marks.has(k)?'取消手动标记':'标记已看'):trial?'':hidden?'取消“隐藏未看过”可查看':'只读查看';
       const reason=proof?label+' · '+proof:history?.why;
-      const n=lookup.get(node);
-      const name=hidden?b.dataset.unknown:titleOnly?n.items[option].text:directoryName(n)+' · '+b.dataset.label;
-      b.setAttribute('aria-label',[name,reason,action].filter(Boolean).join(' · '));
-      b.title=hidden?name+' · '+action:[reason,(titleOnly?'':b.dataset.score||'')+action].filter(Boolean).join('\n')
+      const ambiguityText=!proof&&ambiguity
+        ? (ambiguity.options>1
+          ? '6/26–6/27 推导 · 该节点存在 '+ambiguity.options+' 种可选分支（共 '+ambiguity.paths+' 种可行组合），未唯一反推'
+          : '6/26–6/27 推导 · 仅 '+ambiguity.visited+'/'+ambiguity.paths+' 种可行组合经过此节点，未唯一反推')
+        : '';
+      const notes=[reason,lockReason,ambiguityText,b.dataset.note].filter(Boolean).join('\n');
+      const name=hidden?b.dataset.unknown:titleOnly?displayText(n.items[option].text):directoryName(n)+' · '+b.dataset.label;
+      b.setAttribute('aria-label',[name,notes,action].filter(Boolean).join(' · '));
+      b.title=hidden?name+' · '+action:[notes,(titleOnly?'':b.dataset.score||'')+action].filter(Boolean).join('\n')
     }
     const progress=head.querySelector('.map-progress');
     if(progress)progress.textContent=revealed?'（'+count+'/'+options.length+'）':'';
     for(const line of card.querySelectorAll('.replay-text')){
       const {node,option,place}=line.dataset;
       const hide=!canShow(map5,place)||!canShow(node,option);
-      line.textContent=String.fromCharCode(65+Number(option))+' · '+(hide?'未走过':lookup.get(node).items[option].text)
+      line.textContent=String.fromCharCode(65+Number(option))+' · '+(hide?'未走过':displayText(lookup.get(node).items[option].text))
     }
     if(hits.length&&head.classList.contains('tag-room')){
       const tag=el('span','inferred-tag',label);
@@ -78,7 +261,7 @@ function choiceTag(n,i){
   if(v.side)return '支线';
   if(v.points!==undefined)return (v.points>0?'+':'')+v.points+' 分';
   if((n.id===map4a&&v.actor!=='折纸')||(n.id===map4b&&v.actor==='折纸'))return '关键';
-  if(n.id===map5)return v.event.startsWith('1st/day04_')?'补看 · 风险':'入线';
+  if(n.id===map5)return isBrokenRoute(n,i)||isMemory159Option(n,i)?'断线 / BE':'入线';
   if(v.to&&!n.map)return '有后续';
   return ''
 }
@@ -90,14 +273,22 @@ function answerButton(n,i,placeLabel=''){
   b.dataset.unknown=n.map?'地点 '+String(i+1).padStart(2,'0'):String.fromCharCode(65+i)+' · 未走过';
   if(!n.map)b.append(el('b','letter',String.fromCharCode(65+i)));
   else b.classList.add('place-choice');
-  const content=el('span','word',placeLabel||v.text);b.append(content);
+  const body=el('span','pick-body'), content=el('span','word');
+  fillDisplayWord(content,placeLabel||v.text);
+  body.append(content);
   const tag=choiceTag(n,i);
   if(tag){
-    const bad=/坏结局|风险|^-/.test(tag);
-    const metric=el('span','effect'+(bad?' negative':''),tag);
-    b.append(metric);if(bad)b.classList.add('danger');
+    const danger=/坏结局|风险|断线|BE/.test(tag), negative=/^-/.test(tag);
+    const tone=danger||negative?' negative':tag==='支线'?' side':tag==='0 分'?' zero':'';
+    const metric=el('span','effect'+tone,tag);
+    body.append(metric);if(danger)b.classList.add('danger');
   }
-  b.dataset.label=(v.text+' '+tag).trim();
+  b.append(body);
+  if(isBrokenRoute(n,i)||isMemory159Option(n,i))b.classList.add('to-memory159');
+  if(independentEnding(n.id,i))b.classList.add('independent-be');
+  const note=endingOptionNote(n,i);
+  if(note)b.dataset.note=note;
+  b.dataset.label=(displayText(v.text)+' '+tag).trim();
   if(v.points!==undefined)b.dataset.score=(v.actor||nodeName(n).split(' · ')[0])+'路线分 '+(v.points>0?'+':'')+v.points+'。';
   return b
 }
@@ -129,14 +320,14 @@ function paintCaption(p){
     }
     if(p.walkthrough)sub=''
   }
-  if(p.caption)p.caption.textContent=title;
+  if(p.caption)p.caption.textContent=displayText(title);
   if(p.subtitle){
-    p.subtitle.textContent=sub;
+    p.subtitle.textContent=displayText(sub);
     p.subtitle.hidden=!sub
   }
   if(!p.inline){
     const names=cardIds.map(id=>lookup.get(id)).filter(Boolean).map(n=>n.chapter+' · '+directoryName(n));
-    p.originalTitle=names.join(' / ')+(p.el.classList.contains('risk')?' · 含坏结局选项':'');
+    p.originalTitle=names.join(' / ')+(p.el.classList.contains('risk')?' · 含独立 BE 选项':'');
     p.el.title=p.originalTitle;
     p.el.setAttribute('aria-label',[title,sub,p.originalTitle].filter(Boolean).join(' '))
   }
@@ -158,6 +349,9 @@ function inlineCard(p){
   box.append(head);
   const body=el('div',map?'chips':'responses');
   if(map){
+    const count=n.items.length;
+    const cols=count<=10?5:count<=12?6:Math.ceil(count/3);
+    body.style.gridTemplateColumns='repeat('+cols+',minmax(0,1fr))';
     n.items.forEach((v,i)=>body.append(answerButton(n,i)));
   }else if(p.lastMap){
     const last=lookup.get(map5);
@@ -168,7 +362,7 @@ function inlineCard(p){
       if(v.event.startsWith('1st/day04_')){
         const again=lookup.get(v.to);
         again.items.forEach((opt,j)=>{
-          const line=el('div','replay-text',String.fromCharCode(65+j)+' · '+opt.text);
+          const line=el('div','replay-text',String.fromCharCode(65+j)+' · '+displayText(opt.text));
           Object.assign(line.dataset,{node:again.id,option:j,place:i});
           body.append(line)
         });
@@ -193,27 +387,60 @@ function inlineCard(p){
 function expandInline(g){
   // Measure wrapped text before routing the wires. Grouping by the previous
   // row preserves the original split / merge structure at all font sizes.
-  const factor=g.game===2?1.57:1.48;
+  const factor=g.game===2?1.73:g.game===1?1.52:1.50;
   g.w*=factor;
   const measure=el('div','measuring');
   document.body.append(measure);
   const main=[],extra=[];
   for(const p of g.items){
     p.base=p.y;p.x*=factor;p.width*=factor;
-    if(p.kind.includes('label'))p.width=Math.max(138,p.width);
+    if(p.kind.includes('label')&&!p.kind.includes('map-name'))p.width=Math.max(138,p.width);
     if(p.ids.length||p.placeCard){
       const n=lookup.get(planNodeIds(p)[0]);
-      if(n.map&&!p.who&&p.place===undefined)p.width=g.game===3?790:g.game===2?1350:1170;
+      if(n.map&&!p.who&&p.place===undefined)p.width=g.game===3?790:g.game===2?1350:1250;
       if(p.lastMap&&!n.map){
         const preferred=p.ids.find(id=>id.startsWith('1st/day05_'));
         if(preferred)p.ids=[preferred];
         else p.ids=[map5]
       }
       inlineCard(p);
-      if(p.inline)measure.append(p.el)
     }
     if(p.who==='或守'&&p.base>41&&p.base<g.h-100)extra.push(p);
     else main.push(p)
+  }
+  for(const p of g.items)if(p.inline)measure.append(p.el);
+  const events=g.items.filter(p=>p.inline&&!p.kind.includes('tiny')&&p.el.querySelector('.responses > .pick'));
+  for(const p of events){
+    p.width=Math.max(240,p.width);
+    p.el.style.width=p.width+'px'
+  }
+  // Role / place event cards share one width per row so their option badges line
+  // up on a single right-hand axis; long answers wrap to 2-3 lines instead of
+  // pushing the badge to a corner. Structural (hub/choice/gate) cards keep width.
+  const GAP=4;
+  const roleLike=p=>/role|special/.test(p.kind)||p.place!==undefined;
+  const desired=g.game===1?250:260;
+  const rowOf=new Map();
+  for(const p of g.items){
+    let key=null;
+    for(const k of rowOf.keys())if(Math.abs(k-p.base)<36){key=k;break}
+    if(key===null){key=p.base;rowOf.set(key,[])}
+    rowOf.get(key).push(p)
+  }
+  for(const row of rowOf.values()){
+    const roles=row.filter(p=>events.includes(p)&&roleLike(p));
+    if(!roles.length)continue;
+    let W=desired;
+    const sorted=[...roles].sort((a,b)=>a.x-b.x);
+    for(let i=1;i<sorted.length;i++)W=Math.min(W,sorted[i].x-sorted[i-1].x-GAP);
+    for(const p of roles)for(const q of row){
+      if(q===p||roles.includes(q)||!q.width)continue;
+      if(/band|label/.test(q.kind))continue;
+      if(q.x>p.x)W=Math.min(W,2*(q.x-q.width/2-GAP-p.x));
+      else if(q.x<p.x)W=Math.min(W,2*(p.x-(q.x+q.width/2+GAP)))
+    }
+    W=Math.max(240,Math.round(W));
+    for(const p of roles){p.width=W;p.el.style.width=W+'px'}
   }
   for(const p of g.items)if(p.inline){
     p.height=p.el.offsetHeight+2;

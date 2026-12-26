@@ -5,16 +5,21 @@ function switchView(){
   const name=location.hash.slice(1);
   const next=['trial','guide'].includes(name)?name:assistant?'copies':'guide';
   if(currentView===next)return;
+  const game=selected().game;
   if(currentView){
-    lastNode.set(currentView,current);
+    lastNode.set(currentView+':'+game,current);
     clearTimeout(timer);$('notice').textContent=''
   }
   view=next;
   const trial=view==='trial';
   const manage=view==='copies';
-  current=lastNode.get(view)||current;
-  if(trial&&!lastNode.has(view)&&trialBases[selected().game])current=trialBases[selected().game].nodeId;
-  if(view==='guide'&&isLocated(activeSave()))current=activeSave().nodeId;
+  let target=lastNode.get(view+':'+game);
+  if(trial&&!target&&trialBases[game])target=trialBases[game].nodeId;
+  if(view==='guide'&&!target&&isLocated(activeSave())&&saveGame(activeSave())===game)
+    target=activeSave().nodeId;
+  current=target&&lookup.get(target)?.game===game?target
+    :lookup.get(current)?.game===game?current
+    :nodes.find(n=>n.game===game)?.id||initial;
   document.querySelectorAll('dialog[open]').forEach(d=>d.close());
   for(const a of $('views').children){
     if(a.hash==='#'+view)a.setAttribute('aria-current','page');

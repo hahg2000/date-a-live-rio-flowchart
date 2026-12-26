@@ -37,9 +37,246 @@ async function checkEvidence(page,records){
   assert.deepEqual(await evidence('1st/day02_ORIGAMI1',{},[1]),[]);
   assert.deepEqual(await evidence('1st/day02_mp2',{16:3},[2,4]),[]);
   assert.deepEqual(await evidence('1st/day01_mp2',{},[5]),[]);
-  assert.deepEqual(await evidence('1st/day01_mp2',{15:2},[5]),[
+  // KOTORI1 requires the real day01 gate 0x8100[29] as well as its menu state.
+  assert.deepEqual(await evidence('1st/day01_mp2',{15:2},[5]),[]);
+  assert.deepEqual(await evidence('1st/day01_mp2',{15:2},[5,29]),[
     ['1st/day01_mp1#0','1st/day01_KOTORI1'],['1st/day01_KOTORI1#0','还是不能不管她']
   ]);
+  // 6/26 constraint deduction: Prm[2]=3 + 0x8100[8,16] has one legal path.
+  assert.deepEqual(await evidence('1st/day02_01a',
+    {2:3,3:0,4:0,5:0,6:0,8:0,9:1,10:2},[8,16]),[
+    ['1st/day01_mp1#0','1st/day01_TOUKA1'],
+    ['1st/day01_TOUKA1#0','那就去面包店吧'],
+    ['1st/day01_mp2#0','1st/day01_TOUKA2'],
+    ['1st/day01_TOUKA2#0','十香会被香气吸引，前往餐饮店']
+  ]);
+  assert.deepEqual(await evidence('1st/day02_01a',
+    {2:3,3:0,4:0,5:0,6:0,8:0,9:1,10:2},[16]),[]);
+  // Equal scores from different 6/26 routes stay unguessed except the
+  // afternoon map both legal paths necessarily share.
+  const ambiguous=await page.evaluate(()=>{
+    const flags_8100=Array.from({length:513},(_,i)=>Number(i===8));
+    const row={script:'1st/day02_01a',nodeId:'1st/day02_01a#0',
+      prm:{2:0,3:0,4:1,5:0,6:0,8:0,9:3,10:2},flags_8100,
+      flags_8200:Array(636).fill(1)};
+    const incomplete=inferChoices(row);
+    const result=inferChoices({...row,prm:{...row.prm,11:0,12:0}});
+    return {keys:[...result.keys()],unknown:incomplete.inference.paths,
+      unknownKeys:[...incomplete.keys()],
+      paths:result.inference?.paths,amb:[...(result.ambiguity?.keys()||[])]}
+  });
+  assert.deepEqual(ambiguous.keys,['1st/day01_mp2#0:1']);
+  assert.equal(ambiguous.paths,2);
+  // Missing location fields also admit 135 orders of prior side visits,
+  // but never turn an optional side visit into selected evidence.
+  assert.equal(ambiguous.unknown,270);
+  assert.deepEqual(ambiguous.unknownKeys,ambiguous.keys);
+  assert(ambiguous.amb.includes('1st/day01_mp1#0'));
+  assert(ambiguous.amb.includes('1st/day01_YOSHINO2#0'));
+  const returnToMap=await page.evaluate(()=>{
+    const row={script:'1st/day01_mp1',nodeId:'1st/day01_mp1#0',
+      flags_8100:Array.from({length:513},(_,i)=>Number([8,10,11,15,27].includes(i))),
+      prm:{...Object.fromEntries(data.transitionDag.prmFields.map(i=>[i,0])),10:1,11:13,12:1,24:3}};
+    const result=inferChoices(row);
+    return [result.inference.paths,[...result.keys()].sort()]
+  });
+  assert.deepEqual(returnToMap,[2,[4,5,6].map(i=>'1st/day01_mp1#0:'+i)]);
+  // Identical local scores on either side of the zero-point Touka answer.
+  // Only the later Mes proves B. Shared history cannot move this boundary.
+  const stops=await page.evaluate(()=>{
+    const row={script:'1st/day02_TOUKA2',nodeId:'1st/day02_TOUKA2#0',
+      flags_8100:Array.from({length:513},(_,i)=>Number([2,16,18].includes(i))),
+      prm:{...Object.fromEntries(data.transitionDag.prmFields.map(i=>[i,0])),2:3,9:1,10:2,16:2}};
+    return ['0x1e8','0x95b'].map((lineOffset,i)=>[...inferChoices({...row,lineOffset,
+      flags_8200:Array(636).fill(1-i)}).keys()])
+  });
+  assert.equal(stops[0].length,8);
+  assert(stops[0].includes('1st/day02_ORIGAMI1#0:1'));
+  assert(stops[0].includes('1st/day02_mp2#0:0'));
+  assert(!stops[0].some(k=>k.startsWith('1st/day02_TOUKA2#0:')));
+  assert.deepEqual(stops[1],[...stops[0],'1st/day02_TOUKA2#0:1']);
+  const route=await page.evaluate(()=>{
+    const unique=new Map(['1st/day01_mp1#0:1','1st/day01_TOUKA1#0:1',
+      '1st/day01_mp2#0:0','1st/day01_TOUKA2#0:0'].map(k=>[k,'test']));
+    const focus=derivedRouteFocus(unique);
+    const edges=[...focus.edges].map(e=>[e.a.title,e.a.sub,e.b.title,e.b.sub]);
+    const cards=[...focus.cards].map(p=>p.title+'|'+p.sub).sort();
+    const partial=derivedRouteFocus(new Map([['1st/day01_mp2#0:1','test']]));
+    const lit=[...partial.edges].map(e=>e.a.title+' -> '+e.b.title);
+    return {active:focus.active,edges,cards,lit};
+  });
+  assert.equal(route.active,true);
+  assert.deepEqual(route.edges,[
+    ['6/26 · 地图 1 · 选择地点','','十香','校门口'],
+    ['十香','校门口','6/26 · 地图 2 · 选择地点',''],
+    ['6/26 · 地图 2 · 选择地点','','十香','住宅街'],
+    ['十香','住宅街','6/26 · 地图 2 后的共通剧情','']
+  ]);
+  // No flags were supplied in this fixture. All sibling cards are present,
+  // including the four whose round locks are checked separately below.
+  assert.deepEqual(route.cards,['折纸|教学楼后','折纸|校门口','四糸乃|五河家','四糸乃|走廊',
+    '琴里|楼梯平台','琴里|走廊 / 楼梯平台','凛祢|教室','凛祢|车站前'].sort());
+  assert.deepEqual(route.lit,[
+    '6/26 · 地图 2 · 选择地点 -> 四糸乃',
+    '四糸乃 -> 6/26 · 地图 2 后的共通剧情'
+  ]);
+  const commonBe=await page.evaluate(()=>{
+    const card=plan.items.find(p=>p.title==='共通坏结局');
+    const edge=plan.paths.find(e=>e.b===card);
+    const n=lookup.get(map5),i=n.items.findIndex(v=>v.event.startsWith('1st/day04_'));
+    const b=world.querySelector('.pick[data-node="'+map5+'"][data-option="'+i+'"]');
+    return {sub:card.sub,kind:card.kind,ids:planNodeIds(card).length,
+      source:edge?.a.ids,style:edge?.style,side:edge?.side,
+      stroke:edge?.el.getAttribute('stroke'),dash:edge?.el.getAttribute('stroke-dasharray'),
+      tag:b.querySelector('.effect')?.textContent,danger:b.classList.contains('danger'),
+      title:b.title};
+  });
+  assert.equal(commonBe.sub,'Memory 159');
+  assert.equal(commonBe.kind,'tiny bad');
+  assert.equal(commonBe.ids,0);
+  assert.deepEqual(commonBe.source,['1st/day05_mp2#0']);
+  assert.equal(commonBe.style,'be');
+  assert.equal(commonBe.side,true);
+  assert.equal(commonBe.stroke,'#b5443e');
+  assert.equal(commonBe.dash,'5 4');
+  assert.equal(commonBe.tag,'断线 / BE');
+  assert.equal(commonBe.danger,true);
+  assert.match(commonBe.title,/非入线事件：选择后无法进入个人线，将触发共通坏结局（Memory 159）/);
+  const endings=await page.evaluate(()=>({
+    common:data.endingRules.common,
+    options:data.endingRules.memory159Options,
+    independent:Object.keys(data.endingRules.independent).length,
+    pond:[0,1].map(i=>{
+      const b=world.querySelector('.pick[data-node="1st/day04_TOUKA2#0"][data-option="'+i+'"]');
+      return {tag:b.querySelector('.effect')?.textContent||'',cls:b.className,title:b.title};
+    }),
+    origami:(()=>{const b=world.querySelector('.pick[data-node="1st/day05_ORIGAMI2#0"][data-option="0"]');
+      return {tag:b.querySelector('.effect').textContent,cls:b.className,title:b.title}})(),
+    replay:(()=>{const n=lookup.get(map5),i=n.items.findIndex(v=>v.event==='1st/day04_TOUKA2');
+      const b=world.querySelector('.mapbox .pick[data-node="'+map5+'"][data-option="'+i+'"]');
+      return {cls:b.className,title:b.title}})(),
+    companions:[...world.querySelectorAll('.pick[data-node="1st/day04_03#0"]')].map(b=>b.className),
+    palette:(()=>{
+      const style=b=>{const e=b?.querySelector('.effect'),l=b?.querySelector('.letter');
+        return b&&{tag:e?.textContent||'',cls:b.className,effectCls:e?.className||'',
+          bg:getComputedStyle(b).backgroundColor,effectBg:e&&getComputedStyle(e).backgroundColor,
+          effectColor:e&&getComputedStyle(e).color,
+          letterColor:l&&getComputedStyle(l).color,letterBg:l&&getComputedStyle(l).backgroundColor}};
+      const card=world.querySelector('.mapbox');
+      const head=card?.querySelector('.in-head');
+      const word=world.querySelector('.mapbox .word');
+      const lines=node=>{const range=document.createRange();range.selectNodeContents(node);
+        let count=0,last=-Infinity;
+        for(const r of [...range.getClientRects()].filter(r=>r.width>0&&r.height>0).sort((a,b)=>a.top-b.top))
+          if(r.top-last>2){count++;last=r.top}
+        return count};
+      const longPick=world.querySelector('.pick[data-node="1st/day04_TOUKA1#0"][data-option="2"]');
+      const longCard=longPick?.closest('.inlinebox');
+      const longWord=longPick?.querySelector('.word'), longEffect=longPick?.querySelector('.effect');
+      const mapWord=world.querySelector('.mapbox .pick[data-node="1st/day04_mp1#0"][data-option="2"] .word');
+      const chipWidths=[...world.querySelectorAll('.mapbox .chips')].map(c=>
+        new Set([...c.querySelectorAll('.pick')].map(p=>Math.round(p.getBoundingClientRect().width))).size);
+      const gridCols=id=>{const c=world.querySelector('.mapbox .pick[data-node="'+id+'"]')?.closest('.mapbox')?.querySelector('.chips');
+        return c?getComputedStyle(c).gridTemplateColumns.split(' ').length:0};
+      const badgeCentered=(()=>{if(!longPick||!longEffect)return null;
+        const p=longPick.getBoundingClientRect(),e=longEffect.getBoundingClientRect();
+        return Math.abs((p.top+p.bottom)/2-(e.top+e.bottom)/2)})();
+      const rowWidths=(()=>{if(!longCard)return[];const mid=longCard.offsetTop+longCard.offsetHeight/2;
+        return [...world.querySelectorAll('.inlinebox')].filter(b=>b.querySelector('.responses > .pick')
+          &&/role|special/.test(b.className)&&Math.abs(b.offsetTop+b.offsetHeight/2-mid)<36)
+          .map(b=>parseFloat(b.style.width))})();
+      return {
+        neg:style(world.querySelector('.pick[data-node="1st/day01_TOUKA1#0"][data-option="0"]')),
+        zero:style(world.querySelector('.pick[data-node="1st/day01_ORIGAMI1#0"][data-option="2"]')),
+        side:style(world.querySelector('.mapbox .pick[data-node="1st/day01_mp2#0"][data-option="4"]')),
+        mapCard:card&&{bg:getComputedStyle(card).backgroundColor,border:getComputedStyle(card).borderColor,
+          headBg:head&&getComputedStyle(head).backgroundColor,headColor:head&&getComputedStyle(head).color},
+        defaultWire:plan.paths.filter(e=>!e.who&&e.style!=='be').every(e=>e.el.getAttribute('stroke')==='#a8a29e'),
+        wordWS:word&&getComputedStyle(word).whiteSpace,
+        mapDisplay:getComputedStyle(world.querySelector('.mapbox .chips')).display,
+        chipWidths,
+        cols11:gridCols('1st/day02_mp1#0'),
+        cols10:gridCols('1st/day01_mp2#0'),
+        mapPlaceLine:mapWord&&lines(mapWord),
+        dotKeep:world.querySelectorAll('.mapbox .keep-before-dot').length,
+        longLines:longWord&&lines(longWord),
+        longWidth:longCard&&parseFloat(longCard.style.width),
+        longCls:longPick?.className||'',
+        longBadgeCentered:badgeCentered,
+        rowWidths,
+        longEffect:longEffect&&{ws:getComputedStyle(longEffect).whiteSpace,shrink:getComputedStyle(longEffect).flexShrink},
+        normalized:[0,1,2].map(i=>world.querySelector('.pick[data-node="1st/day04_TOUKA1#0"][data-option="'+i+'"] .word')?.textContent),
+        rawFullWidth:data.nodes.find(n=>n.id==='1st/day04_TOUKA1#0').items.every(v=>v.text.includes('\u3000')),
+        scene:(()=>{const box=[...world.querySelectorAll('.inlinebox.scene-card')].find(b=>b.textContent.includes('地图 2 后的共通剧情'));
+          if(!box)return null;const h=box.querySelector('.in-head'),b=box.getBoundingClientRect(),r=h.getBoundingClientRect();
+          return {top:r.top-b.top,bottom:b.bottom-r.bottom,radius:getComputedStyle(h).borderRadius}})()
+      }
+    })()
+  }));
+  assert.equal(endings.common.script,'1st/day05_02');
+  assert.equal(endings.common.label,'>BAD-ENDルート');
+  assert.deepEqual(endings.options,{'1st/day05_mp2#0':[0,1,5,6,11]});
+  assert.equal(endings.independent,14);
+  assert.deepEqual(endings.pond.map(b=>b.tag),['','']);
+  assert(endings.pond.every(b=>!b.cls.includes('danger')&&/Memory 159/.test(b.title)));
+  assert.equal(endings.origami.tag,'独立 BE');
+  assert.match(endings.origami.cls,/independent-be/);
+  assert.match(endings.origami.title,/1st\/day05_ORIGAMI2.*day05_折紙02.*不进入 Memory 159/);
+  assert.match(endings.replay.cls,/to-memory159/);
+  assert.match(endings.replay.title,/非入线事件：选择后无法进入个人线，将触发共通坏结局（Memory 159）/);
+  assert(endings.companions.every(c=>!c.includes('danger')));
+  assert.equal(endings.palette.neg.tag,'-1 分');
+  assert.equal(endings.palette.neg.cls.includes('danger'),false);
+  assert.match(endings.palette.neg.effectCls,/negative/);
+  assert.equal(endings.palette.neg.effectBg,'rgb(254, 242, 242)');
+  assert.equal(endings.palette.neg.effectColor,'rgb(185, 28, 28)');
+  assert.equal(endings.palette.neg.letterColor,'rgb(71, 85, 105)');
+  assert.equal(endings.palette.zero.tag,'0 分');
+  assert.match(endings.palette.zero.effectCls,/zero/);
+  assert.equal(endings.palette.zero.effectBg,'rgb(241, 245, 249)');
+  assert.equal(endings.palette.zero.effectColor,'rgb(100, 116, 139)');
+  assert.equal(endings.palette.side.tag,'支线');
+  assert.match(endings.palette.side.effectCls,/side/);
+  assert.equal(endings.palette.side.effectBg,'rgb(241, 245, 249)');
+  assert.equal(endings.palette.side.effectColor,'rgb(71, 85, 105)');
+  assert.equal(endings.palette.mapCard.bg,'rgb(251, 250, 247)');
+  assert.equal(endings.palette.mapCard.border,'rgb(214, 211, 203)');
+  assert.equal(endings.palette.mapCard.headBg,'rgb(243, 242, 238)');
+  assert.equal(endings.palette.mapCard.headColor,'rgb(47, 46, 42)');
+  assert.equal(endings.palette.defaultWire,true);
+  assert.equal(endings.palette.wordWS,'nowrap');
+  assert.equal(endings.palette.mapDisplay,'grid');
+  assert(endings.palette.chipWidths.every(n=>n===1));
+  assert.equal(endings.palette.cols11,6);
+  assert.equal(endings.palette.cols10,5);
+  assert.equal(endings.palette.mapPlaceLine,1);
+  assert((await page.locator('.mapbox .keep-before-dot').count())>0);
+  assert(endings.palette.longLines>=2&&endings.palette.longLines<=3);
+  assert.equal(endings.palette.longWidth,250);
+  assert.equal(endings.palette.rowWidths.every(w=>w===endings.palette.longWidth),true);
+  assert.doesNotMatch(endings.palette.longCls,/long-option/);
+  assert(endings.palette.longBadgeCentered<3);
+  assert.deepEqual(endings.palette.longEffect,{ws:'nowrap',shrink:'0'});
+  assert.deepEqual(endings.palette.normalized,[
+    '３Ｄ超大作！ 科幻冒险电影！','绝对催人泪下！ 纯情派爱情电影！','在黑暗中悄然接近！ 夏天必看的恐怖电影！'
+  ]);
+  assert.equal(endings.palette.rawFullWidth,true);
+  assert(Math.abs(endings.palette.scene.top-endings.palette.scene.bottom)<0.5);
+  assert.equal(endings.palette.scene.radius,'13px');
+  const locks=await page.evaluate(()=>{
+    const mk=bits=>roundLocksFromRow({flags_8100:Array.from({length:164},(_,i)=>Number(bits.includes(i)))});
+    const reason=(bits,id,i)=>roundLockReason(lookup.get(id),i,mk(bits));
+    return {
+      first:[reason([8,16],'1st/day01_mp1#0',2),reason([8,16],'1st/day01_mp1#0',8)],
+      second:[reason([8,16,29],'1st/day01_mp1#0',2),reason([8,16,29],'1st/day01_mp1#0',8)],
+      third:[reason([8,16,28,29],'1st/day01_mp1#0',2),reason([8,16,28,29],'1st/day01_mp1#0',8)],
+      day403:[reason([8,16],'1st/day04_03#0',2),reason([8,16],'1st/day04_03#0',0)]
+    }
+  });
+  assert.deepEqual(locks.first,['首轮尚未开放','需先集齐五人好结局和 FLAG']);
+  assert.deepEqual(locks.second,['','需先集齐五人好结局和 FLAG']);
+  assert.deepEqual(locks.third,['','']);
+  assert.deepEqual(locks.day403,['首轮尚未开放','']);
   assert.deepEqual(await evidence('1st/day03_01a',{16:2},[2]),[]);
   assert.deepEqual(await evidence('1st/day03_02',{16:6},[3]),[['1st/day03_mp2#0','1st/day03_YOSHINO2']]);
   assert.deepEqual(await evidence('1st/day04_04',{26:2}),[['1st/day04_03#0','和折纸一起去']]);
@@ -89,13 +326,37 @@ async function checkEvidence(page,records){
   await page.click('[href="#trial"]');
   await page.waitForSelector('#trialPanel');
   assert.equal(await page.locator('.inferred,.inferred-tag,.inferred-dot,.picked').count(),0);
+  assert.equal(await page.locator('.toc-actions button').count(),2);
+  assert(await page.evaluate(()=>{
+    const q=$('query').getBoundingClientRect(), a=document.querySelector('.toc-actions').getBoundingClientRect();
+    return a.top-q.bottom>=4
+  }));
+  assert.equal(await page.locator('#toc .toc-slot,#toc .toc-base').count(),0);
+  assert.equal(await page.locator('#filter').isHidden(),true);
+  assert((await page.locator('#toc button[data-depth="1"]').count())>0);
+  assert((await page.locator('#toc button[data-depth="2"]').count())>0);
+  await page.click('#tocCollapse');
+  assert.equal(await page.locator('#toc details[open]').count(),0);
+  await page.evaluate(()=>renderList());
+  assert.equal(await page.locator('#toc details[open]').count(),0);
+  await page.click('#tocExpand');
+  assert.equal(await page.locator('#toc details:not([open])').count(),0);
+  await page.evaluate(()=>{tocAllMode='auto';renderList()});
   await page.selectOption('#trialBase','2');
   const state=()=>page.evaluate(()=>[firstState().points['十香'],firstState().points['折纸'],firstState().complete]);
   const choice=page.locator('.trial-origin .pick').first();
   assert.deepEqual(await state(),[3,0,2]);
-  assert.equal(await place.isDisabled(),true);
+  assert.equal(await page.locator('#toc .toc-slot,#toc .toc-base').count(),0);
+  assert((await page.locator('#toc .toc-choice').count())>0);
+  assert.equal(await place.isDisabled(),false);
   assert.equal(await old.isEnabled(),true);
-  assert.equal(await page.locator('[data-node="1st/day02_TOUKA1#0"]:enabled').count(),0);
+  assert.equal(await page.locator('[data-node="1st/day02_TOUKA1#0"]:disabled').count(),0);
+  // A first-round save baseline greys second-playthrough routes even above
+  // the baseline (Kurumi/Kotori/Rinne), while valid above-baseline nodes stay clickable.
+  const locked=page.locator('.pick[data-node="1st/day02_mp1#0"][data-option="0"]').first();
+  assert.match(await locked.getAttribute('class'),/conflict/);
+  assert.match(await locked.getAttribute('title'),/首轮尚未开放/);
+  assert.equal(await page.locator('[data-node="1st/day02_mp1#0"][data-option="1"]').first().evaluate(b=>b.classList.contains('conflict')),false);
   assert.equal(await page.locator('#possible .score').count(),6);
   assert(await page.evaluate(()=>{
     const mid=e=>e.offsetTop+e.offsetHeight/2;
@@ -104,6 +365,7 @@ async function checkEvidence(page,records){
   await choice.click();
   assert.deepEqual(await state(),[3,1,3]);
   assert.deepEqual(await page.evaluate(()=>runSnapshot().choices),[['1st/day02_ORIGAMI1#0',0]]);
+  assert((await page.locator('#toc .toc-choice').allInnerTexts()).includes('已选'));
   await page.click('#restart');
   assert.deepEqual(await state(),[3,0,2]);
   await page.click('#undo');
@@ -146,13 +408,13 @@ async function checkEvidence(page,records){
     }
     const question=id1('day02_ORIGAMI1');
     start(question,{3:1,10:2},'0xb6e');
-    const past=[beforeBase(question),firstState().complete,firstState().points['折纸']];
+    const past=[beforeBase(question),baseHistory(question),firstState().complete,firstState().points['折纸']];
     setBase(1,null);
     const event=id2('502_01_02');
     start(event,{259:1});
     const plus=lookup.get(event).items.findIndex(v=>v.points===1);
     answers.set(event,plus);
-    const second=[beforeBase(secondMaps[0]),beforeBase(event),secondState().points['折纸']];
+    const second=[beforeBase(secondMaps[0]),beforeBase(event),baseHistory(secondMaps[0]),baseHistory(event),secondState().points['折纸']];
     answers.delete(event);
     start(id2('601_14_01'),{258:4,266:3});
     answers.set(id2('601_14_01'),0);
@@ -165,10 +427,86 @@ async function checkEvidence(page,records){
       endings.push([...thirdState().goals])
     }
     answers.delete(id3('904_02_01'));setBase(3,null);
-    return {past,second,personal,endings}
+    const scoreRow={script:'1st/day02_01a',nodeId:'1st/day02_01a#0',slot:4,saved_at:'2026-01-01',
+      prm:{2:3,3:0,4:0,5:0,6:0,7:0,8:0,9:1,10:2},
+      flags_8100:Array.from({length:513},(_,i)=>Number(i===8||i===16))};
+    setBase(1,baseSnapshot(scoreRow,1));
+    const initial=firstState().points['十香'];
+    answers.set('1st/day01_TOUKA1#0',0);
+    const menuChanged=firstState().points['十香'];
+    answers.clear();
+    answers.set('1st/day01_mp1#0',0);
+    const mapChanged=firstState().points['十香'];
+    answers.set('1st/day01_YOSHINO1#0',0);
+    const mapAndMenu=[firstState().points['十香'],firstState().points['四糸乃']];
+    answers.clear();
+    answers.set('1st/day01_TOUKA1#0',1);
+    const sameChoice=firstState().points['十香'];
+    answers.clear();
+    answers.set('1st/day01_TOUKA1#0',0);
+    const blockedHistory=[synthBaseHistoryChanges().length,synthTrialDecisions().length];
+    answers.clear();
+    answers.set('1st/day01_TOUKA1#0',1);
+    const sameHistory=[synthBaseHistoryChanges().length,synthTrialDecisions().length];
+    answers.clear();setBase(1,null);
+    const scores={initial,menuChanged,mapChanged,mapAndMenu,sameChoice};
+    return {past,second,personal,endings,scores,blockedHistory,sameHistory}
   });
-  assert.deepEqual(checks,{past:[true,3,1],second:[true,false,2],personal:4,
-    endings:[['凛绪与凛祢'],['或守结局'],['鞠奈结局']]});
+  assert.deepEqual(checks,{past:[false,true,3,1],second:[false,false,true,false,2],personal:4,
+    endings:[['凛绪与凛祢'],['或守结局'],['鞠奈结局']],
+    scores:{initial:3,menuChanged:0,mapChanged:1,mapAndMenu:[1,2],sameChoice:3},
+    blockedHistory:[1,0],sameHistory:[0,0]});
+  // Auto-Rebase path builder: a changed historical choice is replayed from the
+  // initial state, keeping inferred history + the override and dropping any
+  // inferred decision left on a dead branch. No server is needed for this part.
+  const rebase=await page.evaluate(()=>{
+    const flags=Array.from({length:164},(_,i)=>Number(i===8||i===16));
+    const row={script:'1st/day02_01a',nodeId:'1st/day02_01a#0',slot:4,saved_at:'2026-01-01',
+      // The cheer selector is written only after this menu.
+      prm:{2:3,3:0,4:0,5:0,6:0,7:0,8:0,9:1,10:2,16:0},flags_8100:flags};
+    setBase(1,baseSnapshot(row,1));
+    const known=baseStates[1].known;
+    answers.clear();answers.set('1st/day01_TOUKA1#0',0);
+    const menuPath=synthRebaseDecisions();
+    const menuChanges=synthBaseHistoryChanges().length;
+    answers.clear();answers.set('1st/day01_mp2#0',7);
+    const mapPath=synthRebaseDecisions();
+    answers.clear();setBase(1,null);
+    const ids=p=>p.map(d=>d.node_id);
+    return {knownMp2:known.get('1st/day01_mp2#0'),knownTouka2:known.get('1st/day01_TOUKA2#0'),
+      menuChanges,menuPrologue:ids(menuPath).slice(0,2),
+      menuHasOverride:menuPath.some(d=>d.node_id==='1st/day01_TOUKA1#0'&&d.option_index===0),
+      menuKeepsDownstream:ids(menuPath).includes('1st/day01_TOUKA2#0'),
+      mapPrologue:ids(mapPath).slice(0,2),
+      mapHasOverride:mapPath.some(d=>d.node_id==='1st/day01_mp2#0'&&d.option_index===7),
+      mapDropsDead:!ids(mapPath).includes('1st/day01_TOUKA2#0')};
+  });
+  assert.equal(rebase.knownMp2,0);
+  assert.equal(rebase.knownTouka2,0);
+  assert.equal(rebase.menuChanges,1);
+  assert.deepEqual(rebase.menuPrologue,['1st/start01#0','1st/start02#0']);
+  assert.deepEqual(rebase.mapPrologue,['1st/start01#0','1st/start02#0']);
+  assert.equal(rebase.menuHasOverride,true);
+  assert.equal(rebase.menuKeepsDownstream,true);
+  assert.equal(rebase.mapHasOverride,true);
+  assert.equal(rebase.mapDropsDead,true);
+  // Round-lock graying is node-level: the common Rinne cheer scene stays
+  // reachable in a first playthrough; only real route nodes/places are locked.
+  const gray=await page.evaluate(()=>{
+    const byNode=id=>plan.items.filter(p=>planNodeIds(p).includes(id));
+    const cheer=byNode('1st/day02_RINNE0#scene')[0];
+    const rinne=byNode('1st/day01_RINNE2#0')[0];
+    const flags=(a,b)=>{const f=[];f[28]=a;f[29]=b;return f};
+    return {cheer:cardRoundLock(cheer,flags(0,0)),
+      rinne1:cardRoundLock(rinne,flags(0,0)),rinne2:cardRoundLock(rinne,flags(1,0)),
+      gatesCheer:'1st/day02_RINNE0#scene' in (data.roundGates||{}),
+      gatesRinne:data.roundGates['1st/day01_RINNE2#0']};
+  });
+  assert.equal(gray.cheer,'');
+  assert.equal(gray.gatesCheer,false);
+  assert(gray.rinne1!=='');
+  assert.equal(gray.rinne2,'');
+  assert.deepEqual(gray.gatesRinne,[28]);
   await page.click('[href="#guide"]');
   await page.waitForSelector('.current-save');
   records.splice(0,2,save(1),save(2));

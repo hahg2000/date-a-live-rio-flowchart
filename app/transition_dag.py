@@ -1,0 +1,638 @@
+"""Lossless early-game projection of ReplayEngine onto Prm and local flags.
+
+Each row is [destination, choice (-1 for automatic), requires, effects, stops, gate mask].
+A file jump ends a segment. This shares the entire continuation, including
+the overnight reset, across all callers. Stops are dialogue ranges at a given
+effect prefix, so a save after a menu never borrows its pre-menu state.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from graphlib import TopologicalSorter
+from struct import unpack_from
+
+from early_rules import GATE_FIELDS, scan_early_references
+from state_replay import (
+    A2, COMPARE, ENTRY, LOCAL, PRM, SYSTEM, TEMP, _i32,
+)
+from stsc import U32
+
+SCOPE_PREFIXES = ("1st/start", "1st/day01_", "1st/day02_")
+# Historical [7] is copied to local [18] in day02_01b. The other system
+# references surviving control-flow folding are prologue controls.
+SYSTEM_INPUTS = (0, 6, 7, 9, 10)
+INTERESTING = {1, 6, 7, 13, 15, 18, 21, 22, 23, 26, 27, 29, 30,
+               0x50, 0x54, 0x5A, 0x78, 0x79, 0x8E}
+
+
+def _expr(op, a, b):
+    if not isinstance(a, tuple) and not isinstance(b, tuple):
+        if op == "&&":
+            return bool(a and b)
+        if op == "||":
+            return bool(a or b)
+        return COMPARE[op](a, b)
+    if op == "&&":
+        if a is False or b is False:
+            return False
+        if a is True or b is True:
+            return b if a is True else a
+    if op == "||":
+        if a is True or b is True:
+            return True
+        if a is False or b is False:
+            return b if a is False else a
+    return (op, a, b)
+
+
+def _value(expr, state):
+    if isinstance(expr, (int, bool)):
+        return expr
+    op = expr[0]
+    if op == "r":
+        return state[expr[1]]
+    if op == "!":
+        return not _value(expr[1], state)
+    a, b = _value(expr[1], state), _value(expr[2], state)
+    return _i32(a + b) if op == "+" else _expr(op, a, b)
+
+
+def _apply(state, ops):
+    result = list(state)
+    for op, i, v in ops:
+        if op == "+":
+            result[i] = _i32(result[i] + v)
+        elif op == "c":
+            result[i] = result[v]
+        else:
+            result[i] = v
+    return tuple(result)
+
+
+class Compiler:
+    def __init__(self, engine, pf, ff):
+        self.vm = engine
+        self.refs = ([PRM | i for i in pf] + [LOCAL | i for i in ff]
+                     + [SYSTEM | i for i in SYSTEM_INPUTS])
+        self.pos = {ref: i for i, ref in enumerate(self.refs)}
+        self.tables = {}
+        self.unsupported = []
+        self.edges = defaultdict(list)
+        self.sides = {}
+        self.menus = {}
+        self.pages = {}
+
+    def table(self, s):
+        if s in self.tables:
+            return self.tables[s]
+        data = self.vm.script_data(s)
+        block = data["block"]
+        # Canonical continuations. A condition may be removed only when *both*
+        # continuations are the very same program point. No exit-set heuristic.
+        skip = {}
+        for pc, op, _ in reversed(data["seq"]):
+            nxt = data["by_pc"][pc][2]
+            if op == 6:
+                dest = U32.unpack_from(block, pc + 1)[0]
+                skip[pc] = skip.get(dest, dest)
+            elif op == 0x1A:
+                dest = U32.unpack_from(block, pc + 1)[0]
+                pure = dest in skip and block[skip[dest]] in (0x07, 0x1B)
+                skip[pc] = skip.get(nxt, nxt) if pure else pc
+            elif op == 0x12:
+                # Discard achievement writes only. A surviving read of a
+                # discarded field raises in read(), so projection fails closed.
+                ref = U32.unpack_from(block, pc + 1)[0]
+                dead = (ref & 0xFFFF0000) == SYSTEM and ref not in self.pos
+                skip[pc] = skip.get(nxt, nxt) if dead else pc
+            elif op not in INTERESTING:
+                skip[pc] = skip.get(nxt, nxt)
+            elif op == 0x1D:
+                _, alt = self.vm.if_tree(s, pc)
+                a, b = skip.get(nxt, nxt), skip.get(alt, alt)
+                skip[pc] = a if a == b else pc
+            else:
+                skip[pc] = pc
+        self.tables[s] = block, data["by_pc"], skip
+        return self.tables[s]
+
+    def read(self, ref, env):
+        if ref < 0x80000000 or ref >= 0xFF000000:
+            return _i32(ref)
+        if ref in env:
+            return env[ref]
+        if ref & 0xFFFF0000 == A2:
+            return 0  # Same zero-initialized runtime bank as ReplayEngine.
+        if ref not in self.pos:
+            raise ValueError(f"未建模的读取 {ref:#x}")
+        return ("r", self.pos[ref])
+
+    def tree(self, tree, env):
+        if isinstance(tree, int):
+            return self.read(tree, env)
+        return _expr(tree[0], self.tree(tree[1], env), self.tree(tree[2], env))
+
+    def walk(self, s, start, initial=None):
+        """Symbolically follow a single file. Guards refer to segment inputs."""
+        block, code, skip = self.table(s)
+        # Gallery replay [0]=1 never belongs to a new-game prefix.
+        pending = [(start, {LOCAL: 0, **(initial or {})}, (), (), (), ())]
+        while pending:
+            pc, env, req, ops, stack, lines = pending.pop()
+            seen = set()
+            while True:
+                pc = skip[pc]
+                if (pc, stack) in seen:
+                    raise ValueError(f"段内循环 {s}@{pc:#x}")
+                seen.add((pc, stack))
+                op, text, nxt = code[pc]
+                if op in (0x54, 0x5A, 15, 1, 0x8E):
+                    if stack:
+                        raise ValueError(f"跨段调用栈 {s}@{pc:#x}")
+                    dest = self.vm.block_name(text) if op == 15 else None
+                    if op == 15 and not dest:
+                        raise ValueError(f"缺少目标 {text}")
+                    yield op, pc, dest, req, ops, lines
+                    break
+                if op == 0x50:
+                    # Only coalesce runs visited in program order. Never span
+                    # a skipped dialogue branch or an intervening state write.
+                    if lines and lines[-1][2] == len(ops) and self.next_mes[s].get(lines[-1][1]) == pc:
+                        lines = lines[:-1] + ((lines[-1][0], pc, len(ops)),)
+                    else:
+                        lines += ((pc, pc, len(ops)),)
+                elif op == 0x1D:
+                    tree, alt = self.vm.if_tree(s, pc)
+                    test = self.tree(tree, env)
+                    if isinstance(test, tuple):
+                        pending.append((alt, dict(env), req + (("!", test),), ops, stack, lines))
+                        req += (test,)
+                    elif not test:
+                        nxt = alt
+                elif op == 0x1E:
+                    ref, cases, fallback = self.vm.switch_table(s, pc)
+                    val = self.read(ref, env) if ref & 0xE0000000 == TEMP else _i32(ref)
+                    if isinstance(val, tuple):
+                        for k, to in cases.items():
+                            pending.append((to, dict(env), req + (("==", val, k),), ops, stack, lines))
+                        # The miss edge excludes every explicit key, regardless
+                        # of the key stored in the default row.
+                        req += tuple(("!=", val, k) for k in cases)
+                        nxt = fallback
+                    else:
+                        nxt = cases.get(_i32(val), fallback)
+                    if not nxt:
+                        yield 1, pc, None, req, ops, lines
+                        break
+                elif op in (6, 26):
+                    if op == 26:
+                        stack += (nxt,)
+                    nxt = U32.unpack_from(block, pc + 1)[0]
+                elif op in (7, 27):
+                    nxt, stack = stack[-1], stack[:-1]
+                elif op in (0x78, 0x79):
+                    ref = U32.unpack_from(block, pc + 1)[0]
+                    if ref & 0xFFFF0000 != TEMP:
+                        raise ValueError("未建模的视觉查询")
+                    env[ref] = 0
+                elif op in (18, 21, 22, 23):
+                    ref = U32.unpack_from(block, pc + 1)[0]
+                    bank = ref & 0xFFFF0000
+                    if op == 22:
+                        src = U32.unpack_from(block, pc + 5)[0]
+                        value = self.read(src, env)
+                        effect = ("c", self.pos[src]) if src in self.pos else ("=", value)
+                    else:
+                        value = int(bool(block[pc + 5])) if op == 18 else unpack_from("<i", block, pc + 5)[0]
+                        effect = ("=", value)
+                        if op == 23:
+                            old = self.read(ref, env)
+                            effect = ("+", value)
+                            value = ("+", old, value) if isinstance(old, tuple) else _i32(old + value)
+                    if ref in self.pos:
+                        tag, v = effect
+                        if not (tag == "+" and v == 0) and env.get(ref) != value:
+                            ops += ((tag, self.pos[ref], v),)
+                    elif bank not in (TEMP, SYSTEM, A2):
+                        raise ValueError(f"未建模的写入 {ref:#x}")
+                    env[ref] = value
+                else:
+                    raise ValueError(f"未建模的指令 {op:#x}")
+                pc = nxt
+
+    def link(self, source, choice, s, start):
+        for op, pc, dest, req, ops, lines in self.walk(s, start):
+            if op == 0x54:
+                dest = self.vm.menu_by_key[s.casefold(), pc]["id"]
+            elif op == 0x5A:
+                dest = self.vm.map_by_script[s.casefold()]["id"]
+                self.pages[s][pc] = ops
+            elif dest and not dest.startswith(SCOPE_PREFIXES):
+                if not dest.startswith("1st/day03_"):
+                    raise ValueError(f"未处理的跳转 {s} → {dest}")
+                dest = None
+            self.edges[source].append((dest, choice, req, ops, lines))
+
+    def map_choices(self, node, s):
+        # Probe *both* pages, including later FileJumps from a shared place.
+        # Each page sets Prm[1] and clears #9 on entry. Derive the navigation
+        # prefix from its actual place and prove reapplying it is idempotent.
+        nid = node["id"]
+        page_ops, events = {}, defaultdict(list)
+        for page in self.pages[s]:
+            for place in self.vm.preload_map_places(s, page):
+                for op, pc, dest, req, ops, lines in self.walk(s, place["target"]):
+                    if op == 0x5A:
+                        if req or lines or any(t != "=" for t, _, _ in ops):
+                            raise ValueError(f"复杂翻页 {s}@{pc:#x}")
+                        page_ops[pc] = ops
+                    elif op == 15 and "/etc_" not in dest:
+                        events[dest].append((page, req, ops))
+                    elif op != 15:
+                        raise ValueError(f"未处理的地点 {s}@{pc:#x}")
+        for pc, entry in self.pages[s].items():
+            writes = {i: v for t, i, v in entry if t == "="}
+            if any(writes.get(i) != v for _, i, v in page_ops[pc]):
+                raise ValueError(f"翻页效果不一致 {s}@{pc:#x}")
+        page_day = {}
+        for ops in self.pages[s].values():
+            for t, i, v in ops:
+                if t == "=" and self.refs[i] in (PRM | 10, LOCAL | 8):
+                    page_day[self.refs[i]] = v
+        for i, it in enumerate(node["items"]):
+            event = it["event"]
+            if len(events[event]) != 1:
+                raise ValueError(f"地图地点不唯一 {s} → {event}")
+            page, req, prefix = events[event][0]
+            nav = page_ops[page]
+            if any(_reads(req, k) for _, k, _ in nav):
+                raise ValueError("地点条件依赖翻页写入")
+            ops = nav + prefix
+            if not event.startswith("1st/nig_"):
+                self.edges[nid].append((event, i, req, ops, ()))
+                continue
+            # Specialize the shared side scripts to the actual caller and
+            # location. The visit counter is monotonically increasing.
+            env = dict(page_day)
+            for tag, k, v in ops:
+                if tag == "=":
+                    env[self.refs[k]] = v
+            side = f"{nid}:{i}"
+            self.sides[side] = event
+            self.edges[nid].append((side, i, req, ops, ()))
+            first_report = len(self.unsupported)
+            for op, pc, to, guard, effects, lines in self.walk(event, ENTRY, env):
+                if to and to != s:
+                    raise ValueError(f"支线返回异常 {event} → {to}")
+                self.edges[side].append((to, -1, guard, effects, lines))
+            for item in self.unsupported[first_report:]:
+                item.update(node=nid, choice=i)
+
+    def compile(self, nodes):
+        self.next_mes = {}
+        for s in self.vm.blocks:
+            if s.startswith(SCOPE_PREFIXES + ("1st/nig_",)):
+                mes = [p for p, op, _ in self.vm.script_data(s)["seq"] if op == 0x50]
+                self.next_mes[s] = dict(zip(mes, mes[1:]))
+        for s in sorted(self.next_mes):
+            if s.startswith(SCOPE_PREFIXES):
+                self.pages[s] = {}
+                self.link(s, -1, s, ENTRY)
+        for n in nodes:
+            nid = n["id"]
+            if not nid.startswith(SCOPE_PREFIXES) or n.get("scene"):
+                continue
+            s = nid.split("#")[0]
+            self.menus[nid] = s
+            if n["map"]:
+                self.map_choices(n, s)
+            else:
+                rows = self.vm.preload_menu_choices(s, n["menuOffset"])
+                # Use the VM's text/number disambiguation, even for reordered items.
+                machine = self.vm.create_machine()
+                for i in range(len(n["items"])):
+                    row = machine._choose_menu_option(n, i, rows)
+                    self.link(nid, i, s, row["target"])
+
+
+def _reads(tree, index):
+    return (isinstance(tree, (list, tuple)) and
+            (tree == ("r", index) or any(_reads(x, index) for x in tree)))
+
+def _fields(t):
+    if isinstance(t, (tuple, list)):
+        if t and t[0] == "r":
+            yield t[1]
+        else:
+            for child in t:
+                yield from _fields(child)
+
+
+def _consistent(req):
+    equals = {}
+    for t in req:
+        if ("!", t) in req:
+            return False
+        if t[0] == "==" and isinstance(t[2], int):
+            if equals.setdefault(t[1], t[2]) != t[2]:
+                return False
+    return True
+
+
+def _schedule(c):
+    """Unroll only map returns. Each loop increments a script-bounded counter.
+    Store repeated names, not copies of edges or concrete game states."""
+    group, members, limit = {}, {}, {}
+    for s, pages in c.pages.items():
+        if not pages:
+            continue
+        nid = c.vm.map_by_script[s.casefold()]["id"]
+        sides = [to for to, *_ in c.edges[nid] if to in c.sides]
+        members[s] = [s, nid, *sides]
+        group.update(dict.fromkeys(members[s], s))
+        limit[s] = 0
+        counters = set()
+        for to, _, req, ops, _ in c.edges[nid]:
+            if to not in sides or not any(edge[0] for edge in c.edges[to]):
+                continue
+            [(idx, delta)] = [(k, v) for op, k, v in ops if op == "+"]
+            counters.add(idx)
+            def tests(t):
+                if isinstance(t, tuple):
+                    if t[:2] == ("<=", ("r", idx)):
+                        yield t[2]
+                    elif t[0] == "&&":
+                        yield from tests(t[1])
+                        yield from tests(t[2])
+            bounds = [v for t in req for v in tests(t)]
+            if not bounds or delta != 1 or len(counters) != 1:
+                raise ValueError(f"未证实有界的地图返回 {nid}")
+            limit[s] = max(limit[s], 1 + min(bounds))
+    graph = TopologicalSorter()
+    for src, edges in c.edges.items():
+        a = group.get(src, src)
+        graph.add(a)
+        for to, *_ in edges:
+            b = group.get(to, to)
+            if b and a != b:
+                graph.add(b, a)
+    order = []
+    for n in graph.static_order():
+        order.extend(members.get(n, [n]) * (limit.get(n, 0) + 1))
+    return order
+
+
+def _initial(dag, gate, mirror):
+    state = [0] * dag["width"]
+    for i in dag["roots"][str(gate)]:
+        state[i] = 1
+    state[dag["mirror"][0]] = int(bool(mirror))
+    return tuple(state)
+
+
+def _add_masks(dag):
+    """Exact reachability, projecting away only fields dead for *all* later
+    guards. Scores are retained whenever control flow actually reads them."""
+    graph = dag["transitions"]
+    live = defaultdict(set)
+    for n in reversed(dag["order"]):
+        for to, _, guard, ops, *_ in graph[n]:
+            need = live[to].copy()
+            for op, i, v in reversed(ops):
+                if i in need and op != "+":
+                    need.remove(i)
+                    if op == "c":
+                        need.add(v)
+            live[n].update(need, _fields(guard))
+    for g in range(4):
+        pending = defaultdict(dict)
+        for mirror in (0, 1):
+            root = _initial(dag, g, mirror)
+            pending[dag["start"]][root] = root
+        for n in dag["order"]:
+            for state in pending.pop(n, {}).values():
+                for edge in graph[n]:
+                    to, _, guard, ops, _lines, _ = edge
+                    if all(_value(t, state) for t in guard):
+                        edge[-1] |= 1 << g
+                        if to:
+                            nxt = _apply(state, ops)
+                            pending[to][tuple(nxt[i] for i in live[to])] = nxt
+        if any(pending.values()):
+            raise ValueError(f"地图展开不足 {list(pending)}")
+
+
+def dag_gate_reach(dag):
+    reach = {g: set() for g in range(4)}
+    for n, edges in dag["transitions"].items():
+        for to, i, _, _, _, mask in edges:
+            for g in reach:
+                if mask & (1 << g):
+                    reach[g].add(n)
+                    if i >= 0:
+                        reach[g].add(f"{n}:{i}")
+                    if to:
+                        reach[g].add(to)
+                        reach[g].add(to + "#scene")
+    return reach
+
+
+def build_transition_dag(engine, nodes, prm_fields=(), flag_fields=(),
+                         scene_by_script=None, system_flags=None):
+    """All target scripts come from the VM, including those without UI nodes."""
+    refs = scan_early_references(engine.blocks, SCOPE_PREFIXES + ("1st/nig_",))
+    pf = sorted(set(prm_fields) | set(refs["prmWrites"] + refs["prmReads"]))
+    ff = sorted(set(flag_fields) | set(refs["flagWrites"] + refs["flagReads"]))
+    comp = Compiler(engine, pf, ff)
+    comp.compile(nodes)
+    # Fix the VM prologue context for this table. System bits are never
+    # part of save matching. 0/6 are reconstructed from that slot's gates.
+    system = engine.system_flags if system_flags is None else system_flags
+    roots = {}
+    for g in range(4):
+        inputs = {6: g & 1, 0: g >> 1}
+        for i in (9, 10):
+            inputs[i] = i < len(system) and system[i]
+        roots[str(g)] = [comp.pos[SYSTEM | k] for k, v in inputs.items() if v]
+    order = _schedule(comp)
+    transitions = {}
+    for n in order:
+        if n in transitions:
+            continue
+        transitions[n] = [[to, i, tuple(dict.fromkeys(req)), ops, lines, 0]
+                          for to, i, req, ops, lines in comp.edges[n] if _consistent(req)]
+    # All 6/27 paths mirror the historical system bit before the first
+    # dialogue in day02_01b. Later changes in System.dat must not rewrite it.
+    dag = dict(version=2, start="1st/start", roots=roots, width=len(comp.refs),
+               gateFields=list(GATE_FIELDS), prmFields=pf, flagFields=ff,
+               mirror=[comp.pos[SYSTEM | 7], 18], decisionNodes=list(comp.menus),
+               order=order, transitions=transitions, sideScripts=comp.sides,
+               unsupported=comp.unsupported)
+    _add_masks(dag)
+    for n, edges in transitions.items():
+        transitions[n] = [edge for edge in edges if edge[-1]]
+    dag["stageNodes"] = sorted(set(comp.menus) | {
+        name + "#scene" for name in comp.next_mes})
+    return dag
+
+
+def _intersect(a, b):
+    lo, hi = max(a[0], b[0]), min(a[1], b[1])
+    return (lo, hi) if lo <= hi else None
+
+
+def _preimage(bounds, ops):
+    """Backward intervals on every field. Set kills, copy transfers, add
+    shifts. Hulls over alternatives never exclude a feasible concrete path."""
+    need = bounds.copy()
+    for op, i, v in reversed(ops):
+        if i not in need:
+            continue
+        lo, hi = need.pop(i)
+        if op == "+":
+            need[i] = lo - v, hi - v
+        elif op == "c":
+            both = _intersect(need.get(v, (lo, hi)), (lo, hi))
+            if not both:
+                return None
+            need[v] = both
+        elif not lo <= v <= hi:
+            return None
+    return need
+
+
+def _union(bounds, alt):
+    if bounds is None:
+        return alt.copy()
+    for i in list(bounds):
+        if i not in alt:
+            del bounds[i]
+        else:
+            lo, hi = bounds[i]
+            a, b = alt[i]
+            bounds[i] = min(a, lo), max(b, hi)
+    return bounds
+
+
+def _stops(lines, scene, pc):
+    if scene:
+        return {0, *(length for _, _, length in lines)}
+    return {length for a, b, length in lines if a <= pc <= b}
+
+
+def _plan(dag, goal, gate, exact):
+    """Resolve the target before doing any forward work. A script name by
+    itself means FileJump entry. @offset is a Mes, #0 a menu, #scene a scene."""
+    script, sep, raw = goal.partition("@")
+    pc = int(raw, 0) if sep else -1
+    scene = script.endswith("#scene")
+    script = script.removesuffix("#scene")
+    suffix, plan = {}, []
+    for n in reversed(dag["order"]):
+        match = goal == n or (goal == dag["sideScripts"].get(n))
+        here = dag["sideScripts"].get(n, n.split("#")[0]) == script
+        hull, keep = (exact.copy() if match else None), []
+        for to, ci, guard, ops, lines, mask in dag["transitions"][n]:
+            if not mask & (1 << gate):
+                continue
+            stops = _stops(lines, scene, pc) if here and (scene or sep) else ()
+            useful = False
+            if to in suffix:
+                pre = _preimage(suffix[to], ops)
+                if pre is not None:
+                    hull = _union(hull, pre)
+                    useful = True
+            for length in stops:
+                pre = _preimage(exact, ops[:length])
+                if pre is not None:
+                    hull = _union(hull, pre)
+                    useful = True
+            if useful:
+                keep.append((to, ci, guard, ops, stops))
+        if hull is not None:
+            suffix[n] = hull
+            plan.append((n, match, hull, keep))
+        else:
+            suffix.pop(n, None)
+            plan.append((n, False, None, ()))
+    return reversed(plan)
+
+
+def _matches(state, bounds):
+    return all(lo <= state[i] <= hi for i, (lo, hi) in bounds.items())
+
+
+def _merge(slot, key, count, hits, choice=None):
+    # Per-node sets of choices, with multiplicities. Several side visits
+    # can share one map, and a prefix missing the node has implicit mask 0.
+    total, counts = slot.get(key, (0, {}))
+    for n, options in hits.items():
+        if choice and n == choice[0]:
+            continue
+        bucket = counts.setdefault(n, {})
+        for mask, visits in options.items():
+            bucket[mask] = bucket.get(mask, 0) + visits
+    if choice:
+        name, ci = choice
+        old = hits.get(name, {})
+        bucket = counts.setdefault(name, {})
+        bit = 1 << ci
+        for mask, visits in old.items():
+            bucket[mask | bit] = bucket.get(mask | bit, 0) + visits
+        missing = count - sum(old.values())
+        if missing:
+            bucket[bit] = bucket.get(bit, 0) + missing
+    slot[key] = total + count, counts
+
+
+def solve_dag(dag, target_stage, prm, flags):
+    gate = sum(1 << bit for bit, i in enumerate(dag["gateFields"])
+               if i < len(flags) and flags[i])
+    vals = [prm.get(i, prm.get(str(i))) for i in dag["prmFields"]]
+    vals.extend(int(bool(flags[i])) if i < len(flags) else None for i in dag["flagFields"])
+    exact = {i: (v, v) for i, v in enumerate(vals) if v is not None}
+    bit = dag["mirror"][1]
+    root = _initial(dag, gate, bit < len(flags) and flags[bit])
+    pending = defaultdict(dict)
+    pending[dag["start"]][root] = 1, {}
+    final = {}
+    for n, at, bounds, edges in _plan(dag, target_stage, gate, exact):
+        states = pending.pop(n, {})
+        if bounds is None:
+            continue
+        for state, (count, hits) in states.items():
+            if not _matches(state, bounds):
+                continue
+            if at and _matches(state, exact):
+                _merge(final, 0, count, hits)
+                continue
+            for to, ci, guard, ops, stops in edges:
+                if not all(_value(t, state) for t in guard):
+                    continue
+                choice = (n, ci) if ci >= 0 and not n.startswith("1st/start") else None
+                if any(_matches(_apply(state, ops[:p]), exact) for p in stops):
+                    _merge(final, 0, count, hits, choice)
+                elif to:
+                    new = _apply(state, ops)
+                    if n.startswith("1st/start") or n == "1st/day01_01b":
+                        # Same normalized day01 prefix for prologue/skip choices.
+                        pending[to][new] = 1, {}
+                    else:
+                        _merge(pending[to], new, count, hits, choice)
+    total, hits = final.get(0, (0, {}))
+    evidence, ambiguity = {}, {}
+    for n, options in hits.items():
+        common = -1 if sum(options.values()) == total else 0
+        union = 0
+        for mask in options:
+            common &= mask
+            union |= mask
+        for ci in range(common.bit_length()):
+            if common & (1 << ci):
+                evidence[f"{n}:{ci}"] = dict(paths=total)
+        uncertain = union ^ common
+        if uncertain:
+            ambiguity[n] = dict(paths=total, options=uncertain.bit_count(),
+                                visited=sum(v for m, v in options.items() if m & uncertain))
+    return dict(stage=target_stage, paths=total, evidence=evidence,
+                ambiguity=ambiguity, gate=gate)

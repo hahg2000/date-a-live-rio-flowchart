@@ -1,7 +1,7 @@
-// Auto-checkpoint + time-machine overlay. Makes no requests while offline
-// (live mode off). Restore only overwrites transfer slot Game_016.dat (#017).
+// Checkpoint archive overlay. Makes no requests while offline (live mode off).
+// Restore only writes archived saves into transfer slot Game_016.dat (#017).
 const checkpointApi='http://127.0.0.1:8765';
-const checkpointState={items:[],byNode:new Map(),auto:false,ready:false,calibrated:false,
+const checkpointState={items:[],byNode:new Map(),ready:false,
   status:{},error:'',lastAttempt:0,loading:false,busy:false,dialogIds:[]};
 
 function checkpointGame(cp){
@@ -41,9 +41,7 @@ function checkpointGroups(ids){
 function applyCheckpointData(data){
   if(!data||!Array.isArray(data.checkpoints))return;
   checkpointState.status=data;
-  checkpointState.auto=!!data.auto_enabled;
   checkpointState.ready=!!data.ready;
-  checkpointState.calibrated=!!data.calibrated;
   checkpointState.error='';
   checkpointState.items=data.checkpoints.filter(cp=>cp&&typeof cp.id==='string'&&typeof cp.file==='string');
   const by=new Map();
@@ -71,8 +69,12 @@ async function checkpointRequest(path,options={}){
     });
     let data=null;
     try{data=await response.json()}catch{}
-    if(!response.ok||!data||data.ok===false)
-      throw Error(data?.error||('检查点服务返回 '+response.status))
+    if(!response.ok||!data||data.ok===false){
+      const error=Error(data?.error||('检查点服务返回 '+response.status));
+      error.code=data?.code||'';
+      error.data=data||null;
+      throw error
+    }
     return data
   }catch(error){
     if(error.name==='AbortError')throw Error('检查点服务响应超时')
@@ -105,17 +107,12 @@ function updateCheckpointBar(){
   const count=checkpointState.items.length;
   const countEl=$('checkpointCount');
   if(countEl)countEl.textContent='已归档 '+count;
-  const toggle=$('autoCheckpoint'),manual=$('manualCheckpoint'),note=$('checkpointNotice');
+  const note=$('checkpointNotice');
   const status=checkpointState.status||{};
-  const available=!!checkpointState.ready&&!checkpointState.busy;
-  if(toggle){toggle.checked=!!checkpointState.auto;toggle.disabled=!available}
-  if(manual)manual.disabled=!available;
   let text='';
   if(checkpointState.busy)text='正在处理检查点…';
   else if(checkpointState.error)text=checkpointState.error;
-  else if(!checkpointState.calibrated)text=status.error||'请先运行 calibrate_checkpoint.py 生成固定键盘宏配置';
-  else if(!checkpointState.ready)text=status.error||'自动检查点尚未就绪';
-  else if(status.last_skip_reason)text=status.last_skip_reason;
+  else if(!checkpointState.ready)text=status.error||'检查点服务尚未就绪';
   else if((status.restore_cooldown_remaining||0)>0)text='回溯防抖中 · '+Number(status.restore_cooldown_remaining).toFixed(1)+' 秒';
   if(note){note.textContent=text;note.hidden=!text}
   if(live.enabled&&view==='guide'&&!checkpointState.loading&&Date.now()-checkpointState.lastAttempt>1200)
@@ -189,14 +186,21 @@ function renderCheckpointDialog(){
     const row=el('div','cp-row');
     const top=el('div','cp-row-top');
     const time=el('time','cp-time',checkpointTime(cp));
-    const source=el('span','cp-source'+(cp.source==='manual'?' manual':''),cp.source==='manual'?'手动':'自动');
+    const source=el('span','cp-source'+(cp.source==='manual'?' manual':''),cp.source==='manual'?'手动':'归档');
+    const patch=button('高级手动补丁','quiet cp-patch',()=>{
+      $('checkpointDialog')?.close();
+      if(typeof openPatchDialog==='function')openPatchDialog(cp.id);
+      else notify('补丁面板尚未加载')
+    });
+    patch.type='button';patch.disabled=checkpointState.busy;
+    patch.title='高级 / 调试：手动改滑块（不保证路径合法）；仅写中转槽 #017，原 #017 可一键撤销';
     const del=button('删除','quiet cp-delete',()=>deleteCheckpoint(cp));
     del.type='button';del.title='删除这个检查点文件与索引项';
     const restore=button('写入 #017','primary cp-restore',()=>restoreCheckpoint(cp));
     restore.type='button';
     restore.disabled=checkpointState.busy;
     restore.title='把此检查点写入中转槽 #017（Game_016.dat）；原 #017 会先备份，不改普通槽与 System.dat';
-    top.append(time,source,del,restore);
+    top.append(time,source,patch,del,restore);
     const scores=el('div','cp-scores',checkpointScores(cp));
     row.title=cp.preview?cp.preview:'';
     const cpNode=checkpointTargetId(cp);
@@ -240,45 +244,6 @@ async function deleteCheckpoint(cp){
   }
 }
 
-async function toggleAutoCheckpoint(enabled){
-  if(checkpointState.busy)return;
-  const previous=checkpointState.auto;
-  checkpointState.auto=enabled;
-  checkpointState.busy=true;
-  updateCheckpointBar();
-  try{
-    const data=await checkpointRequest('/checkpoint/toggle',{method:'POST',body:{enabled},timeout:2500});
-    applyCheckpointData(data);
-    notify(enabled?'已开启自动检查点：到达触发点时用普通 Save 存档到 #017 并归档':'已关闭自动检查点')
-  }catch(error){
-    checkpointState.auto=previous;
-    notify(error.message||'无法切换自动检查点');
-    await refreshCheckpoints(true)
-  }finally{
-    checkpointState.busy=false;
-    updateCheckpointBar()
-  }
-}
-async function manualCheckpoint(){
-  if(checkpointState.busy)return;
-  checkpointState.busy=true;
-  updateCheckpointBar();
-  notify('正在抓拍当前进度（保存到 #017）…',3000);
-  try{
-    const data=await checkpointRequest('/checkpoint/manual',{method:'POST',body:{},timeout:12000});
-    applyCheckpointData(data);
-    notify('已抓拍并归档到检查点 · 已归档 '+checkpointState.items.length+' 个')
-  }catch(error){
-    notify(error.message||'抓拍失败');
-    await refreshCheckpoints(true)
-  }finally{
-    checkpointState.busy=false;
-    updateCheckpointBar()
-  }
-}
-
-$('autoCheckpoint').onchange=event=>toggleAutoCheckpoint(event.target.checked);
-$('manualCheckpoint').onclick=manualCheckpoint;
 setInterval(()=>{
   if(live.enabled&&view==='guide'&&!document.hidden)refreshCheckpoints()
 },1500);

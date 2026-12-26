@@ -1,4 +1,4 @@
-// Playwright regression for auto-checkpoint UI overlays with a mocked service.
+// Playwright regression for checkpoint archive UI and patch dialog with a mocked service.
 const assert=require('node:assert/strict');
 const path=require('node:path');
 const {pathToFileURL}=require('node:url');
@@ -14,7 +14,7 @@ t.setUp()
 print(json.dumps([t.monitor.poll()]))
 `],{cwd:root,encoding:'utf8'}));
 
-const entry=(id,savedAt,scores,source='auto')=>({
+const entry=(id,savedAt,scores,source='archive')=>({
   id,file:id+'.dat',target_id:'1st/day02_ORIGAMI1#0',node_id:'1st/day02_ORIGAMI1#0',
   work:'1st',type:'choice',source,script:'1st/day02_ORIGAMI1',code_off:0x686-0x3c,
   saved_at:savedAt,captured_at:savedAt.replace(' ','T'),preview:'≪选项≫\n一起收拾东西如何？\n一起偷懒回去如何？',
@@ -29,10 +29,10 @@ async function main(){
     const errors=[],liveCalls=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.setDefaultTimeout(6000);
-    let status={ok:true,available:true,ready:true,calibrated:true,auto_enabled:false,
+    let status={ok:true,available:true,ready:true,
       transfer_slot:17,transfer_slot_path:'C:\\Users\\Player\\Documents\\Idea Factory\\DATE A LIVE  RIO-REINCARNATION\\Game_016.dat',
-      map_mode:'auto',map_fallback_targets:[],restore_cooldown_remaining:0,
-      last_status:'ready',last_skip_reason:'',count:0,checkpoints:[],error:null};
+      restore_cooldown_remaining:0,last_status:'ready',count:0,checkpoints:[],error:null};
+    let patchBackup=false;
     let payload={state:'disconnected'};
     const posts=[];
     await page.route('http://127.0.0.1:8765/live',async route=>{
@@ -43,6 +43,36 @@ async function main(){
     await page.route('http://127.0.0.1:8765/checkpoints',async route=>{
       await route.fulfill({json:status,headers:{'Access-Control-Allow-Origin':'*'}})
     });
+    await page.route('http://127.0.0.1:8765/patch/meta',async route=>{
+      const cp=status.checkpoints[0]||entry('cp_a','2026-12-23 10:30:00',[3,1,0,0,0,2]);
+      const templates=[{
+        id:cp.id,file:cp.file,target_id:cp.target_id,node_id:cp.node_id,script:cp.script,
+        saved_at:cp.saved_at,captured_at:cp.captured_at,source:cp.source,type:cp.type,
+        label:cp.label||'6 月 27 日 · 折纸·教学楼后 01',
+        prm:{2:cp.prm?.[2]??0,3:cp.prm?.[3]??0,4:cp.prm?.[4]??0,5:cp.prm?.[5]??0,6:cp.prm?.[6]??0,
+          7:cp.prm?.[7]??0,17:0,18:0,19:0,20:0,21:0},
+        flags_set:[8,16]
+      }];
+      const prm_fields=[2,3,4,5,6].map((index,i)=>({
+        index,label:['十香','折纸','四糸乃','狂三','琴里'][i]+'路线分 / 好感',
+        short:['十香','折纸','四糸乃','狂三','琴里'][i],group:'first_scores',
+        address:'0x'+(0x1210+4*index).toString(16).toUpperCase(),value_type:'int32'
+      })).concat([17,18,19,20,21].map((index,i)=>({
+        index,label:['十香','折纸','四糸乃','狂三','琴里'][i]+' 6/29–30 约会进度',
+        short:['十香','折纸','四糸乃','狂三','琴里'][i]+'进度',group:'first_progress',
+        address:'0x'+(0x1210+4*index).toString(16).toUpperCase(),value_type:'int32'
+      })));
+      const flag_fields=[[22,'十香候选'],[23,'折纸候选'],[24,'四糸乃候选'],[25,'狂三候选'],[26,'琴里候选'],
+        [28,'后续周目 / 凛祢入口'],[29,'二周目开放'],[32,'凛祢前置 A'],[33,'凛祢前置 B']].map(([id,label])=>({
+        id,label,short:label,address:'0x'+(0x11B0+Math.floor(id/8)).toString(16).toUpperCase(),bit:id%8
+      }));
+      await route.fulfill({json:{ok:true,ready:true,transfer_slot:17,
+        backup_available:patchBackup,backup_name:'_last_before_patch.dat',backup_updated_at:null,
+        templates,prm_fields,flag_fields,allowed_prm_indices:[2,3,4,5,6,7,13,17,18,19,20,21],
+        allowed_flag_range:{min:0,max:755},
+        forbidden:{prm_indices:[10],script_offset:'0x1DF0'}},
+        headers:{'Access-Control-Allow-Origin':'*'}})
+    });
     await page.route('http://127.0.0.1:8765/checkpoint/**',async route=>{
       const req=route.request(),url=new URL(req.url()),headers={
         'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS',
@@ -51,18 +81,18 @@ async function main(){
       if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
       const body=req.postDataJSON()||{};
       posts.push([url.pathname,body]);
-      if(url.pathname.endsWith('/toggle')){
-        status={...status,auto_enabled:!!body.enabled};
-        return route.fulfill({json:status,headers})
-      }
-      if(url.pathname.endsWith('/manual')){
-        const cp=entry('manual_capture','2026-12-23 11:00:00',[5,1,0,0,0,0],'manual');
-        status={...status,count:status.checkpoints.length+1,checkpoints:[cp,...status.checkpoints]};
-        return route.fulfill({json:status,headers})
-      }
       if(url.pathname.endsWith('/restore')){
         return route.fulfill({json:{...status,ok:true,backed_up:true,slot:17,
           message:'已写入中转槽 #017，切回游戏 Load 读取 #017 即可（原 #017 已备份）'},headers})
+      }
+      if(url.pathname.endsWith('/patch')){
+        patchBackup=true;
+        return route.fulfill({json:{...status,ok:true,backed_up:true,slot:17,backup_available:true,
+          message:'已写入 #017，切回游戏 Load #017 即可（原 #017 可一键撤销）'},headers})
+      }
+      if(url.pathname.endsWith('/undo_patch')){
+        return route.fulfill({json:{...status,ok:true,slot:17,backup_available:true,
+          message:'已还原原 #017（_last_before_patch.dat），切回游戏 Load #017 即可'},headers})
       }
       return route.fulfill({status:404,json:{ok:false,error:'no'},headers})
     });
@@ -70,24 +100,23 @@ async function main(){
     await page.waitForSelector('.current-save');
     assert.equal(posts.length,0);
     assert.equal(await page.locator('#checkpointBar').isHidden(),true);
-    // Uncalibrated status shows a hint and disables toggle/manual.
-    status={...status,ready:false,calibrated:false,error:'尚未完成坐标校准，请先运行 calibrate_checkpoint.py 记录 Save / #017 / “是”的位置。'};
+    assert.equal(await page.locator('#autoCheckpoint,#manualCheckpoint').count(),0);
+    // Not-ready status shows a non-blocking hint; no auto/capture controls exist.
+    status={...status,ready:false,error:'未加载存档掩码：测试错误'};
     payload=frames[0];
     await page.selectOption('#statusSlot','live');
     await page.waitForSelector('.current-save .live-badge');
     await page.waitForSelector('#checkpointBar:not([hidden])');
-    await page.waitForFunction(()=>!checkpointState.calibrated);
+    await page.waitForFunction(()=>!checkpointState.ready);
     assert.match(await page.innerText('#checkpointCount'),/已归档 0/);
-    assert.equal(await page.isChecked('#autoCheckpoint'),false);
-    assert.equal(await page.isDisabled('#autoCheckpoint'),true);
-    assert.equal(await page.isDisabled('#manualCheckpoint'),true);
-    assert.match(await page.innerText('#checkpointNotice'),/校准/);
+    assert.equal(await page.locator('#checkpointBar input,#checkpointBar button').count(),0);
+    assert.match(await page.innerText('#checkpointNotice'),/未加载存档掩码/);
 
     // Existing checkpoint appears as a compact badge on the option card.
-    status={...status,ready:true,calibrated:true,error:null,count:1,
+    status={...status,ready:true,error:null,count:1,
       checkpoints:[entry('cp_a','2026-12-23 10:30:00',[3,1,0,0,0,2])]};
     await page.evaluate(()=>refreshCheckpoints(true));
-    await page.waitForFunction(()=>checkpointState.calibrated&&!document.getElementById('manualCheckpoint').disabled);
+    await page.waitForFunction(()=>checkpointState.ready);
     await page.waitForSelector('.in-head .cp-badge');
     assert.equal((await page.innerText('.in-head .cp-badge')).trim(),'◷ 1');
     assert.match(await page.innerText('#checkpointCount'),/已归档 1/);
@@ -98,6 +127,7 @@ async function main(){
     assert.match(await page.innerText('#checkpointDialog'),/十香3 折纸1 四糸乃0 狂三0 琴里0 凛祢2/);
     assert.equal(await page.locator('#checkpointDialog .cp-restore').count(),1);
     assert.equal((await page.innerText('#checkpointDialog .cp-restore')).trim(),'写入 #017');
+    assert.equal(await page.locator('#checkpointDialog .cp-patch').count(),1);
     assert.deepEqual(await page.evaluate(()=>[current,snapshot(),runSnapshot()]),before);
     await page.click('#checkpointDialog .cp-restore');
     await page.waitForFunction(()=>document.getElementById('notice').textContent.includes('已写入中转槽 #017'));
@@ -105,14 +135,12 @@ async function main(){
     assert.equal(await page.locator('#checkpointDialog').evaluate(d=>d.open),false);
     assert.deepEqual(posts.at(-1),['/checkpoint/restore',{id:'cp_a'}]);
 
-    // Toggle auto-checkpoint and manual capture update status/counter/badge.
-    await page.check('#autoCheckpoint');
-    await page.waitForFunction(()=>checkpointState.auto===true);
-    assert.deepEqual(posts.at(-1),['/checkpoint/toggle',{enabled:true}]);
-    await page.click('#manualCheckpoint');
+    // Multiple archived checkpoints on a node update the count, badge and dialog.
+    status={...status,ready:true,error:null,count:2,
+      checkpoints:[entry('cp_b','2026-12-23 11:00:00',[5,1,0,0,0,0]),...status.checkpoints]};
+    await page.evaluate(()=>refreshCheckpoints(true));
     await page.waitForFunction(()=>checkpointState.items.length===2);
     await page.waitForFunction(()=>document.querySelector('.in-head .cp-badge')?.textContent.trim()==='◷ 2');
-    assert.deepEqual(posts.at(-1),['/checkpoint/manual',{}]);
     assert.match(await page.innerText('#checkpointCount'),/已归档 2/);
     await page.click('.in-head .cp-badge');
     await page.waitForSelector('#checkpointDialog[open]');
@@ -135,11 +163,10 @@ async function main(){
     await page.evaluate(()=>{
       const mapId='1st/day02_mp1#0';
       const cp={id:'cp_map',file:'cp_map.dat',target_id:mapId,node_id:mapId,
-        work:'1st',type:'map',source:'auto',script:'1st/day02_01b',
+        work:'1st',type:'map',source:'archive',script:'1st/day02_01b',
         saved_at:'2026-12-23 20:41:50',captured_at:'2026-12-23T20:41:50+08:00',
         preview:'日期：６月２７日　周二',prm:{2:3,3:0,4:0,5:0,6:0,7:0},flags_8100:[]};
-      applyCheckpointData({ok:true,ready:true,calibrated:true,auto_enabled:false,
-        count:1,checkpoints:[cp],error:null});
+      applyCheckpointData({ok:true,ready:true,count:1,checkpoints:[cp],error:null});
     });
     assert.equal(await page.locator('.cp-badge').count(),1);
     assert.equal(await page.locator('.in-head .cp-badge').count(),1);
@@ -152,10 +179,45 @@ async function main(){
     assert.equal(placeBadges.length,2);
     assert(placeBadges.every(p=>p.ids.length===0&&p.placeId&&p.badges===0));
 
-    // Trial view hides live/checkpoint controls and badges.
+    // Trial view hides live/checkpoint controls and badges, but offers the
+    // template-patch panel (explicit click only; no request on load).
     await page.click('[href="#trial"]');
     await page.waitForSelector('#trialPanel');
     assert.equal(await page.locator('.cp-badge').count(),0);
+    assert.equal(await page.locator('#openSynthesize').isVisible(),true);
+    assert.equal(await page.locator('#openPatch').isVisible(),false);
+    await page.click('#patchAdvanced summary');
+    assert.equal(await page.locator('#openPatch').isVisible(),true);
+    const patchCallsBefore=posts.length;
+    await page.click('#openPatch');
+    await page.waitForSelector('#patchDialog[open]');
+    await page.waitForFunction(()=>document.querySelectorAll('#patchScores input').length===5);
+    assert.equal(await page.locator('#patchScores input').count(),5);
+    assert.equal(await page.locator('#patchProgress input').count(),5);
+    assert.equal(await page.locator('#patchFlags input').count(),9);
+    assert.equal(await page.isDisabled('#patchApply'),false);
+    await page.fill('#patchPrm3','2');
+    await page.check('#patchFlag28');
+    const preview=await page.innerText('#patchPreview');
+    assert.match(preview,/Prm\[3\].*→ 2/);
+    assert.match(preview,/0x8100\[28\].*0 → 1/);
+    assert.equal(await page.isDisabled('#patchApply'),false);
+    await page.click('#patchApply');
+    await page.waitForFunction(()=>document.getElementById('notice').textContent.includes('已写入 #017'));
+    assert.equal(await page.innerText('#notice'),
+      '已写入 #017，切回游戏 Load #017 即可（原 #017 可一键撤销）');
+    assert.equal(await page.locator('#patchDialog').evaluate(d=>d.open),false);
+    const patchPost=posts.slice(patchCallsBefore).find(([path])=>path==='/checkpoint/patch');
+    assert(patchPost);
+    assert.deepEqual(patchPost[1].prm, {'3':2});
+    assert.deepEqual(patchPost[1].flags_8100, {'28':1});
+    // Reopen and undo the patch backup.
+    await page.click('#openPatch');
+    await page.waitForSelector('#patchDialog[open]');
+    await page.waitForFunction(()=>document.querySelectorAll('#patchTemplate option').length>0);
+    await page.click('#patchUndo');
+    await page.waitForFunction(()=>document.getElementById('notice').textContent.includes('已还原原 #017'));
+    assert(posts.some(([path])=>path==='/checkpoint/undo_patch'));
 
     // Viewport sanity at both required sizes: notification bar stays inside panel.
     await page.click('[href="#guide"]');
@@ -168,8 +230,11 @@ async function main(){
       const statusBox=await page.locator('#saveStatus').boundingBox();
       assert(box.x>=statusBox.x-1&&box.x+box.width<=statusBox.x+statusBox.width+1);
     }
+    assert.equal(await page.locator('#autoCheckpoint,#manualCheckpoint').count(),0);
+    assert.equal(await page.locator('#checkpointBar input,#checkpointBar button').count(),0);
+    assert.doesNotMatch(await page.innerText('body'),/自动检查点|抓拍/);
     assert.deepEqual(errors,[]);
-    console.log('Checkpoint bar, badges, dialog, restore toast, manual capture and layout passed.');
+    console.log('Checkpoint bar, badges, dialog, restore, template patch and layout passed.');
   }finally{await browser.close()}
 }
 main().catch(error=>{console.error(error);process.exitCode=1});

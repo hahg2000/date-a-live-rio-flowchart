@@ -70,7 +70,7 @@ function inferChoices(row){
       if(sameDay&&flags[bit]===1&&(d>date||d===date&&atMaps))event(date,no,name,flag(bit))
     }
 
-    if(sameDay&&d===1&&atMaps&&[1,2].includes(prm[15])){
+    if(sameDay&&d===1&&atMaps&&flags[29]===1&&[1,2].includes(prm[15])){
       event(1,1,'KOTORI1','Prm[15] = '+prm[15]);
       parameter(id1('day01_KOTORI1'),15,[1,2])
     }
@@ -118,6 +118,19 @@ function inferChoices(row){
   for(const [id,options] of candidates){
     if(options.size!==1)continue;
     for(const [i,reasons] of options)result.set(id+':'+i,reasons.join(' · '))
+  }
+  // On covered stages the VM intersection is authoritative, even if empty.
+  if(typeof inferEarlyChoices==='function'){
+    const early=inferEarlyChoices(row);
+    if(early){
+      for(const key of [...result.keys()]){
+        const id=key.slice(0,key.lastIndexOf(':'));
+        if(early.nodeIds.has(id))result.delete(key)
+      }
+      for(const [key,reason] of early.evidence)result.set(key,reason);
+      result.ambiguity=early.ambiguity;
+      result.inference={stage:early.stage,paths:early.count,script:true}
+    }
   }
   return result
 }

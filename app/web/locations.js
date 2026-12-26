@@ -21,7 +21,7 @@ function openPreview(r){
   if(!$('previewDialog').open)$('previewDialog').showModal()
 }
 
-function focusLocation(r,keepPin=false){
+function focusLocation(r,keepPin=false,keepZoom=true){
   if(!isLocated(r))return;
   if(r.live){followLiveNode(r.nodeId,true);return}
   stopLive();
@@ -29,7 +29,7 @@ function focusLocation(r,keepPin=false){
   renderStatus();
   for(const id of ['previewDialog','saveOverview'])if($(id).open)$(id).close();
   $('actor').value='';$('query').value='';onlyBooks=false;
-  jumpOnAtlas(r.nodeId);
+  jumpOnAtlas(r.nodeId,{keepZoom});
 }
 
 // A single position marker follows the selected version, even for shared nodes.
@@ -83,22 +83,18 @@ function applyLocations(records,warning=''){
     if(!positionsById.has(r.nodeId))positionsById.set(r.nodeId,[]);
     positionsById.get(r.nodeId).push(r)
   }
-  const jump=$('latestSave');
-  jump.hidden=!newestLocation;
-  if(newestLocation){
-    jump.textContent='最新 #'+slotLabel(newestLocation)+(isLocated(newestLocation)?' ↗':' · 待核对');
-    jump.title=locationName(newestLocation)+'\n'+previewTitle(newestLocation);
-    jump.onclick=()=>isLocated(newestLocation)?focusLocation(newestLocation):openPreview(newestLocation)
-  }
   $('saveList').textContent='本机存档'+(warning?' !':records.length?' ('+records.length+')':'');
   $('saveList').title=warning||'查看存档时间、剧情预览和节点位置';
   const row=activeSave();
   const changed=previous?.file!==row?.file||previous?.saved_at!==row?.saved_at||previous?.nodeId!==row?.nodeId;
   const center=view==='guide'&&!live.row&&(first?!touchedChart:changed||previousPin!==pinnedSlot)&&
-    isLocated(row)&&!document.querySelector('dialog[open]');
+    isLocated(row)&&saveGame(row)===selected().game&&!document.querySelector('dialog[open]');
   renderStatus();
   if(center){
-    current=row.nodeId;full=true;$('actor').value='';render();locate(true)
+    const savedZoom=first?null:zoom;
+    current=row.nodeId;full=true;$('actor').value='';render();
+    if(savedZoom!==null&&zoom!==savedZoom){zoom=savedZoom;placeWorld()}
+    locate(true,savedZoom!==null)
   }else if(view!=='trial')render();
   else {renderList();updateBaseMenu()}
   if($('saveOverview').open)showSaveRows();

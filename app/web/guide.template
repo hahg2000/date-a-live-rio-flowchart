@@ -44,11 +44,16 @@ header{background:white;border-bottom:1px solid var(--stroke)}
 .side input{font-size:13px}
 .side .tabs{margin:10px 0}
 .side .tabs button{font-size:13px;flex:1;padding:6px}
-#toc{max-height:calc(100vh - 302px);min-height:260px;overflow:auto;scrollbar-width:thin;scrollbar-color:#c7cae5 transparent}
+.side .toc-actions{justify-content:flex-end;gap:6px;margin:8px 0 6px}
+.side #filter:not([hidden])+.toc-actions{margin-top:0}
+.side .toc-actions button{font-size:12px;padding:4px 7px;border-radius:8px}
+#toc{max-height:calc(100vh - 332px);min-height:260px;overflow:auto;scrollbar-width:thin;scrollbar-color:#c7cae5 transparent}
 summary{font-weight:600;padding:10px 0}
 summary::marker{color:var(--wire)}
 summary small{float:right;font-weight:400;padding-top:2px}
 #toc button{display:flex;gap:7px;align-items:center;text-align:left;width:100%;font-size:13px;border-color:transparent;padding:7px}
+#toc button[data-depth="1"]{padding-left:19px}
+#toc button[data-depth="2"]{padding-left:31px}
 #toc button.current{border-color:#d6d6fe}
 .symbol{color:var(--blue);font-weight:600;flex:none}
 .status{margin-left:auto;color:var(--green);font-size:12px;white-space:nowrap}
@@ -81,6 +86,10 @@ footer button{font-size:12px}
     <div class="row between" style="margin-bottom:13px"><h2>分支目录</h2><small id="count"></small></div>
     <input type="search" id="query" aria-label="搜索当前作品" placeholder="搜角色、地点、选项或备注">
     <div class="tabs" id="filter"></div>
+    <div class="row toc-actions">
+      <button id="tocCollapse" type="button" title="折叠所有章节">全部折叠</button>
+      <button id="tocExpand" type="button" title="展开所有章节">全部展开</button>
+    </div>
     <nav id="toc" aria-label="章节和分支"></nav>
   </aside>
   <section class="panel chart">
@@ -105,8 +114,7 @@ footer button{font-size:12px}
     <div class="runbar" id="saveActions">
         <label class="toggle" title="显示本机各档、系统事件和手动标记能确认的内容。绿虚线只代表所选存档。"><input type="checkbox" id="spoiler">隐藏未看过</label>
         <button id="editSeen" aria-pressed="false" title="手动补记看过的地点或回答，仅保存在浏览器中">标记已看</button>
-        <button id="latestSave" hidden></button>
-        <button id="toggleStatus" aria-expanded="false" aria-controls="saveStatus" hidden>存档状态</button>
+        <button id="toggleStatus" aria-expanded="false" aria-controls="saveStatus" hidden>当前存档状态</button>
         <button id="saveList">本机存档</button>
         <!--assistant-toggle-->
     </div>
@@ -114,36 +122,39 @@ footer button{font-size:12px}
       <div class="row trial-controls">
         <b>本轮推演</b>
         <div id="possible" aria-label="本轮角色分数"></div>
-        <label class="trial-base">基点<select id="trialBase" aria-label="推演基点"></select></label>
+        <label class="trial-base">基线<select id="trialBase" aria-label="推演基线"></select></label>
         <select id="round" aria-label="模拟周目"><option value="0">首轮</option><option value="1">后续 · 五人开放</option><option value="2">后续 · 含凛祢</option></select>
         <button id="explain">分数说明</button>
         <button id="undo">撤回</button>
         <button id="restart">清空本轮</button>
+        <button id="openSynthesize" type="button" class="primary trial-synth" title="按当前路线推演重放真实脚本，仅在到达节点有真实模板（检查点或存档助手节点副本）时生成 #017（需实时服务）">按当前推演生成 #017</button>
       </div>
       <div class="row trial-info">
         <button id="baseJump" class="quiet" hidden></button>
         <span id="feedback"></span>
         <span id="runtext" aria-live="polite"></span>
+        <details id="patchAdvanced" class="trial-advanced">
+          <summary>高级 / 调试：手动改参</summary>
+          <button id="openPatch" type="button" title="高级手动补丁：可任意修改白名单滑块，不保证路径合法；仅写中转槽 #017">打开手动改参面板</button>
+        </details>
       </div>
     </section>
     <div id="stage" tabindex="0" aria-label="剧情流程图，可拖动平移、滚轮缩放、方向键移动">
       <div id="world"></div>
     </div>
     <div class="chartfoot row between">
-      <div class="row keys"><span id="legend"></span><span class="badkey">◆ 风险</span></div>
+      <div class="row keys"><span id="legend"></span><span class="badkey">◆ 独立 BE</span></div>
       <span id="charttip">拖动平移 · 滚轮上下移动 · Ctrl + 滚轮缩放</span>
     </div>
   </section>
   <!--assistant-panel-->
   <aside class="panel" id="saveStatus" aria-labelledby="statusTitle" hidden>
-    <div class="row between"><h2 id="statusTitle">存档状态</h2><button id="hideStatus" class="quiet" aria-label="收起存档状态">收起 ×</button></div>
+    <div class="row between"><h2 id="statusTitle">当前存档状态</h2><button id="hideStatus" class="quiet" aria-label="收起当前存档状态">收起 ×</button></div>
     <select id="statusSlot" aria-label="选择要查看的存档"></select>
     <small id="liveNotice" role="status" hidden></small>
     <div id="checkpointBar" class="checkpoint-bar" hidden>
       <div class="row between cp-line">
-        <label class="toggle" title="到达选项/地图触发点时，仅在游戏窗口前台且非回溯/校准中，执行已校准的普通 Save 鼠标宏保存到中转槽 #017（Game_016.dat）并归档。"><input type="checkbox" id="autoCheckpoint">自动检查点</label>
         <span id="checkpointCount" class="cp-count">已归档 0</span>
-        <button id="manualCheckpoint" type="button" title="立刻用已校准的普通 Save 鼠标宏保存到中转槽 #017 并归档当前位置（会短暂切到游戏窗口）">抓拍</button>
       </div>
       <small id="checkpointNotice" role="status" hidden></small>
     </div>
@@ -167,7 +178,38 @@ footer button{font-size:12px}
   <form method="dialog" class="row between"><h2 id="checkpointTitle">节点检查点</h2><button>关闭　×</button></form>
   <p id="checkpointSub" class="muted"></p>
   <div id="checkpointRows"></div>
-  <p class="muted cp-hint">写入 #017 只覆盖中转槽 Game_016.dat，不改 System.dat 与普通槽 Game_000~015；原 #017 会先备份到 checkpoints/_last_before_restore.dat。</p>
+  <p class="muted cp-hint">写入 #017 只覆盖中转槽 Game_016.dat，不改 System.dat 与普通槽 Game_000~015；原 #017 会先备份到 checkpoints/_last_before_restore.dat。生成测试档前备份到 checkpoints/_last_before_patch.dat，可一键撤销。</p>
+</dialog>
+<dialog id="synthesizeDialog" aria-labelledby="synthTitle">
+  <form method="dialog" class="row between"><h2 id="synthTitle">按当前推演生成 #017</h2><button>关闭　×</button></form>
+  <p id="synthIntro" class="muted">按真实剧本重放当前推演路径，算出合法 Prm / 0x8100；仅当目标节点与真实模板（检查点或存档助手节点副本）的 script/node 严格一致时才写入中转槽 #017（Game_016.dat）。来源模板槽号不是 #017 时，写入会把 0x0C 改为 17 并按新槽号重新编码，不改原副本。写入前备份原 #017，可一键撤销。</p>
+  <div id="synthBody" class="synth-body" role="status" aria-live="polite"></div>
+  <p id="synthNotice" class="muted patch-notice" role="status" hidden></p>
+  <div class="patch-actions">
+    <button id="synthUndo" type="button" title="把 checkpoints/_last_before_patch.dat 还原到 #017">撤销上次补丁</button>
+    <button id="synthApply" type="button" class="primary" disabled title="确认预览后写入中转槽 #017">写入 #017</button>
+  </div>
+  <p class="muted cp-hint">仅写入中转槽 Game_016.dat（#017）；不碰 System.dat 与普通槽 Game_000~015。禁止改动 Prm[10] 天数、0x1DF0 剧本名与画面/图层区域。</p>
+</dialog>
+<dialog id="patchDialog" aria-labelledby="patchTitle">
+  <form method="dialog" class="row between"><h2 id="patchTitle">高级 / 调试：手动改参</h2><button>关闭　×</button></form>
+  <p id="patchIntro" class="muted">高级手动补丁：直接改滑块无法保证与真实剧本一致，容易造出“不该有的好感度”或旗标不一致状态。日常请关闭本面板，改用「按当前推演生成 #017」。仅修改白名单 Prm / 0x8100 后写入中转槽 #017（Game_016.dat）；写入前自动备份原 #017，可一键撤销。不改 System.dat 与普通槽 Game_000~015。</p>
+  <label class="patch-label" for="patchTemplate">模板（检查点 / 存档助手副本）</label>
+  <select id="patchTemplate" aria-label="选择模板（检查点或存档助手节点副本）"></select>
+  <small id="patchTemplateInfo" class="muted"></small>
+  <h3>5 位女主分数 <small>Prm[2..6]</small></h3>
+  <div id="patchScores" class="patch-grid"></div>
+  <h3>6/29–30 约会进度 <small>Prm[17..21]</small></h3>
+  <div id="patchProgress" class="patch-grid"></div>
+  <h3>关键 0x8100 开关 <small>#22~#26 · #28 · #29 · #32 · #33</small></h3>
+  <div id="patchFlags" class="patch-flags"></div>
+  <div id="patchPreview" class="patch-preview" role="status" aria-live="polite"></div>
+  <p id="patchNotice" class="muted patch-notice" role="status" hidden></p>
+  <div class="patch-actions">
+    <button id="patchUndo" type="button" title="把 checkpoints/_last_before_patch.dat 还原到 #017">撤销上次补丁</button>
+    <button id="patchApply" type="button" class="primary" title="确认预览后写入中转槽 #017">写入 #017</button>
+  </div>
+  <p class="muted cp-hint">仅写入中转槽 Game_016.dat（#017）；每次写入前备份原 #017 到 checkpoints/_last_before_patch.dat。禁止修改 Prm[10] 天数、0x1DF0 剧本名与画面/图层区域。</p>
 </dialog>
 <dialog id="saveOverview" aria-labelledby="saveListTitle">
   <form method="dialog" class="row between"><h2 id="saveListTitle">本机存档</h2><button>关闭　×</button></form>
@@ -178,8 +220,8 @@ footer button{font-size:12px}
 <dialog id="pointsHelp">
   <form method="dialog" class="row between"><h2>选项旁的数字怎么算？</h2><button>关闭　×</button></form>
   <p><b>+2</b> 给对应角色加 2 分，<b>−1</b> 减 1 分，<b>0</b> 表示这次计分不变。没有标数字时，仍可能改变剧情。</p>
-  <p>选择存档作为基点后，分数从该档的实际数值起算，只叠加之后的选择。虚线绿框表示存档已确认的选择，实线勾号表示本轮新增的选择。存档位置显示“附近”时，请结合原文核对。</p>
-  <p>基点是选取时的快照。原槽位更新后，可重新选择新版本。切换基点可撤回，“从头推演”从零分开始。</p>
+  <p>在“基线”下拉框可选择本作现有存档：推演会沿用该档的分数、周目，并把存档能确认的已选选项（绿色虚线推导标记）放到路线图上，不用每次从头点选。选择“基线：初始状态”则从零分开始。</p>
+  <p>基线只提供初始状态，不再锁死路线：基线上下的节点都可以自由点选，实线勾号表示本轮新增或改选的选择。同一分歧改选会回退该分歧之后的推演，可用“撤回”恢复。</p>
   <p><b>凛祢乌托邦</b>　前三天各角色的分数会影响 6 月 29 日的候选人。分数高仍要接上 29、30 日的关键约会，避开坏结局。常规个人线最后的来电还会分出好结局和 FLAG END。</p>
   <p><b>或守安装</b>　入线分须大于 2。个人线的结局分另计，四糸乃和八舞须大于 2，其余五人须大于 3。八舞两姐妹只计当前选择的一边。</p>
   <p><b>凛绪轮回</b>　最终选 B 后先判断 Prm[523] &gt; 3，再判断 Prm[522] &gt; 1。从头推演沿用攻略组合，存档起步按剧本计数判断。</p>
@@ -200,6 +242,7 @@ const $=id=>document.getElementById(id), nodes=data.nodes, lookup=new Map(nodes.
 const titles=['','凛祢乌托邦','或守安装','凛绪轮回'], key='dal-guide-1';
 const saveName=/^Game_\d{3}\.dat$/i, initial='1st/start01#0';
 let current=initial, marks=new Set(), books=[], spoiler=false, onlyBooks=false, slots=data.saves, notes=new Map();
+let tocAllMode='auto';
 let timer, asOf='生成于 '+data.stamp;
 function el(tag,cls='',text=''){
   const e=document.createElement(tag); e.className=cls; e.textContent=text; return e;
@@ -236,52 +279,86 @@ try{const raw=localStorage.getItem(key);if(raw)restore(JSON.parse(raw),false)}
 catch{$('storage').textContent='未能读取旧记录，请保留导出副本。'}
 const saved=id=>books.filter(b=>b.id===id).concat(assistant?.copiesFor(id)||[]);
 const selected=()=>lookup.get(current);
+const nodeOrder=new Map(nodes.map((n,i)=>[n.id,i])), tocDepths=new Map();
+function tocDepth(n){
+  if(tocDepths.has(n.id))return tocDepths.get(n.id);
+  if(n.map)return 0;
+  const at=nodeOrder.get(n.id);
+  tocDepths.set(n.id,0);
+  let depth=0;
+  for(const id of n.parents||[]){
+    const parent=lookup.get(id);
+    if(parent&&parent.game===n.game&&parent.chapter===n.chapter&&nodeOrder.get(id)<at)
+      depth=Math.max(depth,1+tocDepth(parent));
+  }
+  depth=Math.min(depth,2);
+  tocDepths.set(n.id,depth);
+  return depth;
+}
 function renderList(){
   const game=selected().game, q=$('query').value.trim().toLowerCase();
   const evidence=currentEvidence();
+  const trialMode=view==='trial', baseKnown=trialMode?baseStates[game]?.known:null;
   const list=nodes.filter(n=>n.game===game);
   $('count').textContent=list.filter(n=>!n.map&&!n.scene).length+' 组选项';
   const groups=new Map(), toc=$('toc'),oldScroll=toc.scrollTop;
   const opened=[...toc.querySelectorAll('details[open]')].map(e=>e.dataset.label);
   for(const n of list){
-    const previews=locationsFor(n.id);
-    if(onlyBooks&&!saved(n.id).length&&!previews.length)continue;
-    if(q&&![directoryName(n),revealed?'':n.title,n.chapter,...n.items.filter((_,i)=>canShow(n.id,i)).map(v=>v.text),
+    const previews=trialMode?[]:locationsFor(n.id);
+    if(!trialMode&&onlyBooks&&!saved(n.id).length&&!previews.length)continue;
+    const haystack=[directoryName(n),revealed?'':n.title,n.chapter,
+      ...n.items.filter((_,i)=>canShow(n.id,i)).map(v=>displayText(v.text))];
+    if(!trialMode)haystack.push(
       ...saved(n.id).filter(b=>b.copyId||!previews.some(r=>r.file===b.name&&r.mtime_ms===b.time)).map(b=>b.note),
-      ...previews.flatMap(r=>[revealed?'':r.preview,noteFor(r)])]
-        .some(v=>v.toLowerCase().includes(q)))continue;
+      ...previews.flatMap(r=>[revealed?'':r.preview,noteFor(r)]));
+    if(q&&!haystack.some(v=>v.toLowerCase().includes(q)))continue;
     if(!groups.has(n.chapter))groups.set(n.chapter,[]);
     groups.get(n.chapter).push(n);
   }
+  $('filter').hidden=trialMode;
+  $('query').placeholder=trialMode?'搜角色、地点或选项':'搜角色、地点、选项或备注';
   $('filter').replaceChildren(...['全部',assistant?'存档与副本':'有存档'].map((label,i)=>button(label,onlyBooks===!!i?'current':'',()=>{
-    onlyBooks=!!i;renderList()
+    onlyBooks=!!i;tocAllMode='auto';renderList()
   })));
   toc.replaceChildren();
   for(const [label,arr] of groups){
     const group=el('details'), summary=el('summary','',label);
     group.dataset.label=label;
-    group.open=!!q||onlyBooks||selected().chapter===label||opened.includes(label);
+    group.open=tocAllMode==='open'?true:tocAllMode==='closed'?false
+      :(!!q||onlyBooks||selected().chapter===label||opened.includes(label));
     summary.append(el('small','',String(arr.length)));group.append(summary);
+    summary.addEventListener('click',()=>{tocAllMode='auto'});
     for(const n of arr){
-      const b=button('',n.id===current?'current':'',()=>jumpOnAtlas(n.id));
+      const b=button('',n.id===current?'current':'',()=>jumpOnAtlas(n.id)), depth=tocDepth(n);
+      if(depth)b.dataset.depth=depth;
       b.append(el('span','symbol',n.map?'◇':'⑂'),el('span','',directoryName(n)));
-      const inferred=n.items.findIndex((_,i)=>evidence.has(n.id+':'+i));
-      if(inferred>=0){
-        b.append(el('span','inferred-dot'));
-        b.title=evidenceLabel(activeSave())+' · '+n.items[inferred].text+'\n'+evidence.get(n.id+':'+inferred)
+      if(trialMode){
+        // Trial directory shows what is chosen, never save slot positions.
+        const hasAnswer=answers.has(n.id);
+        const choice=hasAnswer?answers.get(n.id):baseKnown?.get(n.id);
+        const item=Number.isInteger(choice)?n.items[choice]:null;
+        if(item){
+          const badge=el('span','status toc-choice'+(hasAnswer?'':' derived'),hasAnswer?'已选':'推导');
+          badge.title=(hasAnswer?'本轮已选：':'基线推导：')+item.text;
+          b.append(badge);b.title=badge.title
+        }
+      }else{
+        const inferred=n.items.findIndex((_,i)=>evidence.has(n.id+':'+i));
+        if(inferred>=0){
+          b.append(el('span','inferred-dot'));
+          b.title=evidenceLabel(activeSave())+' · '+n.items[inferred].text+'\n'+evidence.get(n.id+':'+inferred)
+        }
+        const refs=locationsFor(n.id);
+        const here=view==='guide'&&live.row?.nodeId===n.id;
+        const badges=here&&refs.length?el('span','live-slots'):b;
+        if(badges!==b)b.append(badges);
+        if(here)badges.append(el('span','status toc-slot live-badge','实时'));
+        if(refs.length){
+          const active=refs.includes(activeSave()), label=slotLabel(active?activeSave():refs[0]);
+          badges.append(el('span','status toc-slot'+(active?' selected':''),'#'+label+(refs.length>1?' (+'+(refs.length-1)+')':'')))
+        }else if(saved(n.id).length)b.append(el('span','status pink',assistant?.copiesFor(n.id).length?'副本':'书签'));
       }
       if(n.id===current)b.setAttribute('aria-current','location');
-      const refs=locationsFor(n.id);
-      const here=view==='guide'&&live.row?.nodeId===n.id;
-      const badges=here&&refs.length?el('span','live-slots'):b;
-      if(badges!==b)b.append(badges);
-      if(here)badges.append(el('span','status toc-slot live-badge','实时'));
-      if(view==='trial'&&trialBases[game]?.nodeId===n.id){
-        b.append(el('span','status toc-base','基点 #'+slotLabel(trialBases[game])))
-      }else if(refs.length){
-        const active=refs.includes(activeSave()), label=slotLabel(active?activeSave():refs[0]);
-        badges.append(el('span','status toc-slot'+(active?' selected':''),'#'+label+(refs.length>1?' (+'+(refs.length-1)+')':'')))
-      }else if(saved(n.id).length)b.append(el('span','status pink',assistant?.copiesFor(n.id).length?'副本':'书签'));
       group.append(b)
     }
     toc.append(group);
@@ -304,13 +381,21 @@ function render(){
   $('games').replaceChildren(...[1,2,3].map(i=>button(titles[i],selected().game===i?'current':'',()=>{
     if(i===selected().game)return;
     $('toc').replaceChildren();current=(view==='trial'&&trialBases[i]?.nodeId)||nodes.find(n=>n.game===i).id;
-    onlyBooks=false;$('query').value='';
+    onlyBooks=false;$('query').value='';tocAllMode='auto';
     if(view!=='trial')persist();
     render();if(view==='trial'&&trialBases[i])locate(true)
   })));
   renderList();drawAtlas()
 }
-$('query').oninput=renderList;
+$('query').oninput=()=>{tocAllMode='auto';renderList()};
+$('tocCollapse').onclick=()=>{
+  tocAllMode='closed';
+  for(const d of $('toc').querySelectorAll('details'))d.open=false
+};
+$('tocExpand').onclick=()=>{
+  tocAllMode='open';
+  for(const d of $('toc').querySelectorAll('details'))d.open=true
+};
 $('spoiler').checked=spoiler;
 $('spoiler').onchange=e=>{spoiler=e.target.checked;persist();render()};
 $('export').onclick=()=>{
@@ -334,6 +419,7 @@ $('records').onchange=async e=>{
 };
 /*atlas.js*/
 /*evidence.js*/
+/*early_infer.js*/
 /*play.js*/
 /*trial_base.js*/
 /*trial.js*/
@@ -343,6 +429,8 @@ $('records').onchange=async e=>{
 /*status_export.js*/
 /*live.js*/
 /*checkpoints.js*/
+/*patch.js*/
+/*synthesize.js*/
 /*bridge.js*/
 /*views.js*/
 loadRun();

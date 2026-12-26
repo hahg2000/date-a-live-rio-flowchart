@@ -13,6 +13,10 @@ from save_metadata import scan_metadata
 from stsc import instructions
 from story_history import annotate_history
 from story_index import PREVIEW_SCRIPT, add_story_nodes, annotate_endings, PreviewFeed, StoryIndex
+from transition_dag import build_transition_dag
+from ending_rules import analyze_endings
+from round_gates import analyze_round_gates
+from state_replay import ReplayEngine
 
 APP_DIR = Path(__file__).resolve().parent
 ROOT = APP_DIR.parent
@@ -302,19 +306,38 @@ def index_blocks(blocks):
     return nodes
 
 
+_ENDING_CACHE = {}
+
+
 def prepare_guide(*, assistant=False):
     archive = (GAME / "Data/CHN/Script/Script.pck").read_bytes()
     mapping = json.loads((APP_DIR / "prm_map.json").read_text(encoding="utf-8-sig"))
-    if hashlib.sha256(archive).hexdigest() != mapping["metadata"]["pck_sha256"]:
+    pck_sha = hashlib.sha256(archive).hexdigest()
+    if pck_sha != mapping["metadata"]["pck_sha256"]:
         raise ValueError("Script.pck 与 prm_map.json 版本不符，请重新核对条件位置")
     blocks = dict(scripts(archive, include_memory=True))
     nodes = index_blocks({name: block for name, block in blocks.items() if name != "memory"})
     annotate_history(nodes, blocks)
     memory = blocks.pop("memory")
-    feed = PreviewFeed(ROOT, StoryIndex(blocks, nodes, memory))
+    story = StoryIndex(blocks, nodes, memory)
+    feed = PreviewFeed(ROOT, story)
+    # Derive the transition table from this script pack. Never load/write a
+    # path cache or enumerate the player's possible histories at build time.
+    engine = ReplayEngine(blocks, nodes, [p["index"] for p in mapping["parameters"]])
+    transition_dag = build_transition_dag(engine, nodes)
+    if transition_dag["unsupported"]:
+        locations = sorted({f"{u['script']}@{u['pc']}" for u in transition_dag["unsupported"]})
+        print("[transition] 尚未覆盖的脚本位置 " + "、".join(locations),
+              file=sys.stderr)
+    round_gates = analyze_round_gates(nodes, transition_dag)
+    endings = _ENDING_CACHE.get(pck_sha + ":endings")
+    if endings is None:
+        endings = analyze_endings({**blocks, "memory": memory}, nodes)
+        _ENDING_CACHE[pck_sha + ":endings"] = endings
     params = {str(p["index"]): p["meaning"] for p in mapping["parameters"]}
     files = list(scan_metadata(SAVES))
     payload = dict(nodes=nodes, saves=files, params=params, previewScript=PREVIEW_SCRIPT.as_posix(),
+                   transitionDag=transition_dag, roundGates=round_gates, endingRules=endings,
                    stamp=datetime.now().strftime("%Y-%m-%d %H:%M"))
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     page = (WEB_DIR / "guide.template").read_text(encoding="utf-8")
@@ -328,9 +351,10 @@ def prepare_guide(*, assistant=False):
         private[marker] = (WEB_DIR / name).read_text(encoding="utf-8") if assistant else ""
     for marker, content in private.items():
         page = page.replace(marker, content if assistant else "")
-    for name in ("atlas.css", "atlas.js", "play.css", "play.js", "evidence.js", "trial_base.js", "trial.js", "views.js",
+    for name in ("atlas.css", "atlas.js", "play.css", "play.js", "evidence.js", "early_infer.js",
+                 "trial_base.js", "trial.js", "views.js",
                  "locations.css", "locations.js", "save_list.js", "status.css", "status.js", "status_export.js", "live.js",
-                 "checkpoints.js"):
+                 "checkpoints.js", "patch.js", "synthesize.js"):
         page = page.replace(f"/*{name}*/", (WEB_DIR / name).read_text(encoding="utf-8"))
     page = page.replace("/*DATA*/", encoded)
     return page, nodes, files, feed

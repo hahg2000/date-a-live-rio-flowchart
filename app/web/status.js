@@ -221,14 +221,18 @@ function renderStatus(){
   showStatus(statusVisible);
   if(menu.rowsSource!==exportedPositions){
     menu.rowsSource=exportedPositions;
-    menu.replaceChildren(new Option('跟随最新'+(newestLocation?' · 存档 '+slotLabel(newestLocation):''),''),
+    menu.replaceChildren(
+      new Option('最新存档（最新）'+(newestLocation?' · 存档 '+slotLabel(newestLocation):''),''),
       new Option('实时跟随游戏','live'),
-      ...exportedPositions.map(s=>new Option('存档 '+slotLabel(s)+' · '+s.saved_at,s.slot)));
+      ...exportedPositions.map(s=>new Option('存档 '+slotLabel(s)+' · '+s.saved_at+
+        (s===newestLocation?'（最新）':''),s.slot)));
+    menu.options[0].title='自动跟随最新保存的存档。';
     menu.options[1].title='先双击“启动实时服务.bat”，未连接时自动使用存档。'
   }
   menu.value=live.enabled?'live':pinnedSlot??'';
-  $('toggleStatus').textContent=r?.live?'实时状态':r?'存档状态 #'+slotLabel(r):'存档状态';
-  $('statusTitle').textContent=r?.live?'实时状态':'存档状态';
+  const latest=!!r&&!r.live&&r===newestLocation;
+  $('toggleStatus').textContent=r?.live?'实时状态':r?'当前存档状态 #'+slotLabel(r)+(latest?'（最新）':''):'当前存档状态';
+  $('statusTitle').textContent=r?.live?'实时状态':'当前存档状态'+(latest?'（最新）':'');
   $('saveStatusImage').disabled=!r?.prm||$('saveStatusImage').hasAttribute('aria-busy');
   $('printStatus').disabled=!r?.prm;
   updateLiveNotice();

@@ -1,5 +1,24 @@
 // The overview groups events by day. The expanded atlas addresses the original
 // menu IDs directly so that existing bookmarks and choices stay unchanged.
+function displayText(value){return String(value??'').replace(/\u3000+/g,' ')}
+function fillDisplayWord(target,text){
+  const value=displayText(text),parts=value.split(' · ');
+  const clauses=(part)=>{
+    const chunks=part.split(' ');
+    chunks.forEach((chunk,i)=>{
+      if(i)target.append(' ');
+      if(chunks.length>1&&chunk)target.append(el('span','word-clause',chunk));
+      else target.append(document.createTextNode(chunk))
+    })
+  };
+  if(parts.length===1){clauses(value);return target}
+  parts.forEach((part,i)=>{
+    if(i)target.append(' ');
+    if(i<parts.length-1)target.append(el('span','keep-before-dot',part+' ·'));
+    else clauses(part)
+  });
+  return target
+}
 const actors=['十香','折纸','四糸乃','狂三','琴里','八舞','美九','凛祢','或守'];
 const tones=['#6742b5','#24609b','#107266','#a1364e','#a65413','#915026','#8a418f','#a33571','#007477'];
 const firstCast=actors.slice(0,5), secondCast=actors.slice(0,7);
@@ -10,7 +29,7 @@ const secondMaps=['010_02_99','015_02_99','020_03_99','023_02_99'].map(s=>id2(s)
 const byGame=g=>nodes.filter(n=>n.game===g);
 const earlyEnds={
   day01_RINNE2:[0],day02_TOUKA1:[0],day03_01c2:[1],day04_TOUKA1:[2],
-  day04_TOUKA2:[1],day05_ORIGAMI2:[0],day05_TOUKA3:[1],day05_ORIGAMI3:[1],
+  day05_ORIGAMI2:[0],day05_TOUKA3:[1],day05_ORIGAMI3:[1],
   day05_YOSHINO3:[2],day05_KOTORI3:[2],day05_KURUMI3:[0,1],
   day03_RINNE1:[0],day05_RINNE1:[0],day06_RINNE1b:[0]
 };
@@ -38,7 +57,7 @@ function nodeName(n){
 function consequence(n,i){
   const s=stem(n);
   if(n.game===1){
-    if(earlyEnds[s]?.includes(i))return s==='day04_TOUKA2'?'可能进入坏结局 · 取决于此前选择':'坏结局';
+    if(earlyEnds[s]?.includes(i))return '独立 BE';
     if(/^day07_/.test(s))return i?'角色好结局':'FLAG END · 解锁条件之一';
     if(s==='day04_03')return '同行剧情 · '+['十香','四糸乃','琴里','折纸','狂三'][i];
     if(s==='day06_RINNE1b')return '凛祢真结局';
@@ -51,7 +70,7 @@ function consequence(n,i){
     if(s==='606_13_50'&&n.id.endsWith('#0'))return i?'夕弦线':'耶俱矢线';
   }
   if(n.game===3){
-    if(s==='903_02_01')return i?'坏结局':'进入第 4 天';
+    if(s==='903_02_01')return i?'独立 BE':'进入第 4 天';
     if(s==='904_02_01')return i?'结合第 3 天选择分流':'满足前置条件可达真结局';
   }
   return '';
@@ -179,7 +198,7 @@ function firstAtlas(detail){
       }
       const collection=detail?[map]:maps;
       y+=detail?84:68;
-      if(detail)label(64,y,nodeName(lookup.get(map)));
+      if(detail)box(64,y,nodeName(lookup.get(map)),'','label map-name',[],66,23);
       else{
         date(y-14,'6 / '+(25+d));
         box(64,y+16,'两张地图','','choice tiny',maps,96,27)
@@ -232,6 +251,9 @@ function firstAtlas(detail){
   if(detail){
     const m=middle(y+=85,'6 / 30 · 路线判定',firstMap(5,2),'需衔接 6 / 29 的对应约会','gate',530,250);
     link(choice,m);
+    const commonBe=end(1002,y,'共通坏结局','Memory 159','bad',[],104,'');
+    commonBe.tip='未满足任何个人线时触发；1st/day05_02 与 1st/day04_02 的 >BAD-ENDルート都会置 0x8200[23]=1 并调用 MemoryOn(158)，真解锁 Memory 159';
+    link(m,commonBe,'be','',true);
     const optional=firstCast.map((a,i)=>{
       const ids=eventMenus(firstMap(5,2),a);
       const locs=mapEvents(firstMap(5,2),a).map(k=>k.text.split(' · ')[0]);
@@ -333,8 +355,9 @@ function secondAtlas(detail){
   }
   const gate=main(y+=detail?94:78,'◇ 第 4 天结束 · 路线判定',[],'汇总前四天的选择','gate',258);
   join(prev,gate);
-  const fail=end(937,y,'未进入角色路线','坏结局','bad',[],169,'');
+  const fail=end(937,y,'未进入角色路线','独立 BE','bad',[],169,'');
   fail.check='fail';
+  fail.tip='独立 BE：2nd/800_00_00（Bad end） · 不进入 Memory 159';
   link(gate,fail,'conditional','',true);
   const startY=y+81;
   date(startY,'个人线','按角色分流');
@@ -409,7 +432,7 @@ function thirdAtlas(detail){
     const which=i?[1,4,6,7,8]:[1,2,4,5,6];
     const characters=i?['折纸','夕弦与美九','四糸乃与琴里','十香','狂三与耶俱矢']:['四糸乃与耶俱矢','夕弦与十香','鞠亚与凛祢','折纸与狂三','琴里与美九'];
     const row=which.map((j,k)=>{
-      const p=box(c+(k-2)*179,y+(detail?83:65),characters[k],lookup.get(id).items[j].text,'',id,159,48);
+      const p=box(c+(k-2)*179,y+(detail?83:65),characters[k],displayText(lookup.get(id).items[j].text),'',id,159,48);
       p.place=j;p.placeMaps=[id];return p
     });
     split(gate,row);
@@ -425,8 +448,9 @@ function thirdAtlas(detail){
   const q3=main(y+=detail?88:72,'第三次选择',third,'A 继续　/　B 提前结束','gate');
   q3.walkthrough=true;
   link(q2,q3);
-  const stop=end(941,y,'坏结局','第三次选 B','bad',third,165,'');
+  const stop=end(941,y,'独立 BE','第三次选 B','bad',third,165,'');
   stop.answer=[third,1];
+  stop.tip='独立 BE：3rd/903_03_01（第三次选 B） · 不进入 Memory 159';
   link(q3,stop,'conditional','',true);
   date(y+=detail?90:76,'第 4 天','最终分歧');
   const q4=main(y,'最后的选择',last,'结合前一天的选择判定','gate');
@@ -446,6 +470,10 @@ function decorate(){
   if(!plan)return;
   const a=$('actor').value;
   const evidence=currentEvidence();
+  const roundFlags=view==='guide'?roundGateFlags(activeSave()):null;
+  const route=view==='guide'&&plan.detail?derivedRouteFocus(evidence):null;
+  const hasRoute=!!route?.active;
+  world.classList.toggle('has-route',hasRoute);
   for(const p of plan.items){
     const b=p.el;
     if(!b||(!p.ids.length&&!p.placeCard))continue;
@@ -457,8 +485,8 @@ function decorate(){
       if(p.place!==undefined)return i===p.place;
       return !n.map||!p.who||n.items[i].actor===p.who
     };
+    const contains=set=>planNodeIds(p).some(id=>lookup.get(id).items.some((_,i)=>includesChoice(id,i)&&set.has(id+':'+i)));
     if(view!=='trial'&&!p.inline){
-      const contains=set=>planNodeIds(p).some(id=>lookup.get(id).items.some((_,i)=>includesChoice(id,i)&&set.has(id+':'+i)));
       if(contains(evidence)){
         const tag=el('span','via from-save','●');
         tag.title=evidenceLabel(activeSave());
@@ -468,10 +496,40 @@ function decorate(){
     b.classList.toggle('chosen',p===positionOf(current));
     b.classList.toggle('dim',!!(a&&p.who&&p.who!==a));
     b.classList.toggle('highlight',!!a&&p.who===a);
+    if(view==='guide'){
+      // Consistency guard: the current baseline save's own node, or a card whose
+      // upstream choice the save has already confirmed, must never be greyed out.
+      const saveNode=activeSave()?.nodeId;
+      const exempt=(!!saveNode&&p===positionOf(saveNode))||contains(evidence);
+      const why=exempt?'':cardRoundLock(p,roundFlags);
+      b.classList.toggle('ruledout',!!why);
+      if(why){
+        b.dataset.roundLock='1';
+        if(p.inline){if(b.title!==why)b.title=why}
+        else b.title=[p.originalTitle||'',why].filter(Boolean).join('\n')
+      }else if(b.dataset.roundLock){
+        delete b.dataset.roundLock;
+        if(p.inline)b.removeAttribute('title');
+        else if(p.originalTitle)b.title=p.originalTitle
+      }
+    }
+    b.classList.toggle('route-sibling',!!(hasRoute&&route.cards.has(p)&&!b.classList.contains('ruledout')));
   }
   for(const edge of plan.paths){
-    edge.el.style.opacity=a&&edge.who&&a!==edge.who?'.19':'1';
-    edge.el.setAttribute('stroke-width',a&&edge.who===a?'3.5':'1.8')
+    const lockedEdge=roundFlags&&((edge.a.el&&edge.a.el.classList.contains('ruledout'))||(edge.b.el&&edge.b.el.classList.contains('ruledout')));
+    const actorOff=!!(a&&edge.who&&a!==edge.who),actorOn=!!(a&&edge.who===a);
+    const derived=hasRoute&&!lockedEdge&&!actorOff&&route.edges.has(edge);
+    const faded=hasRoute&&!derived&&!actorOn;
+    const cls=edge.el.classList;
+    cls.toggle('wire-faded',faded);
+    cls.toggle('wire-derived',derived);
+    cls.toggle('wire-locked',!!lockedEdge);
+    cls.toggle('wire-actor-off',actorOff);
+    cls.toggle('wire-actor-on',actorOn);
+    edge.el.style.removeProperty('opacity');
+    edge.el.removeAttribute('stroke-width');
+    if(edge.routeBase)edge.routeBase.classList.toggle('on',derived);
+    if(edge.routeFlow)edge.routeFlow.classList.toggle('on',derived)
   }
   if(view==='trial'){clearCheckpointBadges();paintTrial();return}
   paintMarks(evidence);
@@ -505,14 +563,38 @@ function drawAtlas(){
   $('actor').value=oldActor;
   $('overview').classList.toggle('current',!full);$('expanded').classList.toggle('current',full);
   $('overview').setAttribute('aria-pressed',String(!full));$('expanded').setAttribute('aria-pressed',String(full));
+  const focusLayer=document.createElementNS(svgNS,'g'),flowLayer=document.createElementNS(svgNS,'g');
+  focusLayer.setAttribute('class','route-highlights');flowLayer.setAttribute('class','route-flows');
   for(const edge of plan.paths){
     const path=document.createElementNS(svgNS,'path');
     const tone=tones[actors.indexOf(edge.who)];
+    const be=edge.style==='be';
     path.setAttribute('d',edge.d);path.setAttribute('fill','none');
-    path.setAttribute('stroke',tone?mix(tone):'#969fca');
-    if(edge.style==='conditional')path.setAttribute('stroke-dasharray','6 5');
-    edge.el=path;svg.append(path)
+    path.setAttribute('stroke',be?'#b5443e':tone?mix(tone):'#a8a29e');
+    path.setAttribute('class','wire');
+    if(edge.style==='conditional'||be)path.setAttribute('stroke-dasharray',be?'5 4':'6 5');
+    edge.el=path;svg.append(path);
+    const highlight=document.createElementNS(svgNS,'path');
+    highlight.setAttribute('d',edge.d);highlight.setAttribute('fill','none');
+    highlight.setAttribute('stroke',tone||'#107966');
+    highlight.setAttribute('stroke-width','3');
+    highlight.setAttribute('stroke-linecap','round');highlight.setAttribute('stroke-linejoin','round');
+    highlight.setAttribute('class','route-highlight');
+    const flow=document.createElementNS(svgNS,'path');
+    flow.setAttribute('d',edge.d);flow.setAttribute('fill','none');
+    flow.setAttribute('stroke','#e7fff7');flow.setAttribute('stroke-width','1.6');
+    flow.setAttribute('stroke-linecap','round');flow.setAttribute('stroke-linejoin','round');
+    flow.setAttribute('stroke-dasharray','7 15');flow.setAttribute('stroke-dashoffset','0');
+    flow.setAttribute('class','route-flow');
+    edge.routeBase=highlight;edge.routeFlow=flow;
+    focusLayer.append(highlight);flowLayer.append(flow)
   }
+  svg.append(focusLayer,flowLayer);
+  for(const p of plan.items)p.routeEdges=[];
+  for(const edge of plan.paths){
+    edge.a.routeEdges?.push(edge);edge.b.routeEdges?.push(edge)
+  }
+  routeHovered=null;
   for(const p of plan.items){
     const {x,y,width,height,ids,kind,title,sub,who}=p;
     if(p.inline){
@@ -532,9 +614,13 @@ function drawAtlas(){
     if(navIds.length){
       const risk=!kind.includes('good')&&navIds.some(id=>!!earlyEnds[stem(lookup.get(id))]);
       if(risk)node.classList.add('risk');
-      node.title=navIds.map(id=>lookup.get(id).chapter+' · '+nodeName(lookup.get(id))).join(' / ')+(risk?' · 含坏结局选项':'');
+      node.title=navIds.map(id=>lookup.get(id).chapter+' · '+nodeName(lookup.get(id))).join(' / ')+(risk?' · 含独立 BE 选项':'');
       node.setAttribute('aria-label',title+' '+sub+' '+node.title);
       node.onfocus=()=>{if(node.matches(':focus-visible'))panTo(p,false)};
+    }
+    if(p.tip){
+      node.title=p.tip;
+      node.setAttribute('aria-label',[title,sub,p.tip].filter(Boolean).join(' '))
     }
     world.append(node)
   }
@@ -566,12 +652,12 @@ function panTo(p,force){
   if(!force&&x>p.width*zoom/2&&x<stage.clientWidth-p.width*zoom/2&&y>p.height*zoom/2&&y<stage.clientHeight-p.height*zoom/2)return;
   dx=stage.clientWidth/2-p.x*zoom;dy=stage.clientHeight/2-p.y*zoom;placeWorld()
 }
-function locate(force){
-  if(force&&zoom<.88)scaleBy(.96/zoom);
+function locate(force,keepZoom=false){
+  if(force&&!keepZoom&&zoom<.88)scaleBy(.96/zoom);
   if(force)autoView=false;
   // Keep the three branches and their question together when the viewport fits.
   const cheer=id1('day02_01a');
-  if(full&&force&&selected().game===1&&(current===cheer||selected().parents.includes(cheer))){
+  if(full&&force&&!keepZoom&&selected().game===1&&(current===cheer||selected().parents.includes(cheer))){
     const menu=positionOf(cheer),children=lookup.get(cheer).items.map(it=>positionOf(it.to));
     const left=Math.min(...children.map(p=>p.x-p.width/2));
     const right=Math.max(...children.map(p=>p.x+p.width/2));
@@ -583,8 +669,38 @@ function locate(force){
       return
     }
   }
-  panTo(positionOf(current),force)
+  panTo(positionOf(current),force&&!keepZoom)
 }
+let routeHovered=null;
+function routeCardFor(target){
+  const box=target?.closest?.('.flowbox');
+  return box&&plan?plan.items.find(p=>p.el===box)||null:null;
+}
+function setRouteHover(item){
+  if(routeHovered===item)return;
+  if(routeHovered)for(const edge of routeHovered.routeEdges||[])edge.el.classList.remove('wire-hover');
+  routeHovered=item;
+  if(item)for(const edge of item.routeEdges||[])edge.el.classList.add('wire-hover')
+}
+world.addEventListener('pointerover',e=>{
+  const item=routeCardFor(e.target);
+  if(item===routeHovered)return;
+  setRouteHover(item)
+});
+world.addEventListener('pointerout',e=>{
+  if(!routeHovered)return;
+  const next=routeCardFor(e.relatedTarget);
+  if(next!==routeHovered)setRouteHover(next)
+});
+world.addEventListener('focusin',e=>{
+  const item=routeCardFor(e.target);
+  if(item)setRouteHover(item)
+});
+world.addEventListener('focusout',e=>{
+  if(!routeHovered)return;
+  const next=routeCardFor(e.relatedTarget);
+  if(next!==routeHovered)setRouteHover(next)
+});
 $('actor').onchange=decorate;
 $('overview').onclick=()=>{full=false;drawAtlas();resetView(false)};
 $('expanded').onclick=()=>{full=true;drawAtlas();locate(true)};

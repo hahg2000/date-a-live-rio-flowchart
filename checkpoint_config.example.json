@@ -1,13 +1,6 @@
 {
-  "version": 3,
+  "version": 4,
   "transfer_slot": 17,
   "transfer_slot_path": "~\\Documents\\Idea Factory\\DATE A LIVE  RIO-REINCARNATION\\Game_016.dat",
-  "key_interval_ms": 1000,
-  "key_hold_ms": 60,
-  "auto_enabled": false,
-  "map_mode": "auto",
-  "restore_cooldown_seconds": 4.0,
-  "wait_seconds": 2.5,
-  "map_fallback_targets": [],
-  "calibrated_at": ""
+  "restore_cooldown_seconds": 4.0
 }
