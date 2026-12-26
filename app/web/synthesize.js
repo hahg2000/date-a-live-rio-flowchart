@@ -94,7 +94,7 @@ function synthLoading(text){
   body.replaceChildren(el('div','synth-loading',text||'正在读取…'));
   synthUpdateButtons();
 }
-function synthRenderError(text,extra='',availableTemplates=[]){
+function synthRenderError(text,extra='',availableTemplates=[],needsTemplate=false){
   const body=$('synthBody');
   if(!body)return;
   const message=text||'生成预览失败';
@@ -102,6 +102,15 @@ function synthRenderError(text,extra='',availableTemplates=[]){
   const box=el('div','synth-error-box');
   box.append(el('div','synth-error',message));
   if(extra)box.append(el('small','',extra));
+  if(needsTemplate){
+    const help=el('section','synth-template-help');
+    help.append(el('b','','如何补充真实模板档？'),
+      el('p','','双击「启动存档助手.cmd」，用上方的节点 ID 搜索目标节点。'),
+      el('p','','在「选择已有存档」中选好来源，点「保存为节点模板」。也可以开启「连续捕获」，再到游戏中停在该节点，用 #017 以外的普通槽保存一次。'),
+      el('p','','确认节点显示「已归档」后，回到这里重新检查。检查只会刷新预览。'),
+      button('重新检查模板','',openSynthesizeDialog));
+    box.append(help)
+  }
   if(Array.isArray(availableTemplates)&&availableTemplates.length){
     const avail=el('div','synth-available');
     avail.append(el('b','','当前已有真实模板的节点：'));
@@ -131,7 +140,7 @@ function synthRenderMissing(data){
   synthState.errorText='自动溯源重算：仍有历史选择未确定，请就地补选后再生成。';
   const box=el('div','synth-missing-box');
   box.append(el('div','synth-rebase-note',
-    '检测到改选了历史节点，已尝试自动从「初始状态」重算；但重放发现下面这一步还没有确定的选择，无法凭空替你决定。'));
+    '改选历史节点后，已从「空白存档」重新推演。请先补选下面这一步。'));
   const list=el('ul','synth-missing-list');
   const li=el('li');
   li.append(el('b','',synthNodeLabel(reached)),el('code','',reached));
@@ -154,7 +163,7 @@ function synthRenderPreview(data){
     body.append(el('div','synth-rebase-note',synthState.rebaseNote))
   }
   const meta=el('dl','synth-meta');
-  synthMetaRow(meta,'推演基线',data.base?.label||'start01 初始态（新周目）');
+  synthMetaRow(meta,'推演基线',data.base?.id==='start01'?'空白存档':data.base?.label||'空白存档');
   synthMetaRow(meta,'推演到达',(data.target_node_label||'')+(data.target_node_id?' · '+data.target_node_id:''));
   const t=data.template||{};
   const source=t.source==='save_assistant'
@@ -279,7 +288,7 @@ async function openSynthesizeDialog(){
     basePayload={base_template_id:'start01'};
     const names=[...new Set(historyChanges.map(item=>item.label))];
     synthState.rebaseNote='检测到改选了历史节点（'+names.slice(0,3).join('、')+
-      (names.length>3?' 等':'')+'），已自动从「初始状态」重算至当前节点；原存档与基线记录不变。';
+      (names.length>3?' 等':'')+'），已从「空白存档」重算至当前节点。原存档与基线记录不变。';
   }else{
     decisions=synthTrialDecisions();
     basePayload=synthBasePayload();
@@ -287,7 +296,7 @@ async function openSynthesizeDialog(){
   synthState.sideNote=[...sidePicks].some(k=>sideGame(k)===1);
   synthState.request={...basePayload,decisions};
   synthState.loading=true;
-  synthLoading(synthState.rebaseNote?'正在自动溯源：从初始状态按真实剧本重算当前路径…':'正在按真实剧本重放当前推演路径并校验模板…');
+  synthLoading(synthState.rebaseNote?'正在从「空白存档」按真实剧本重算当前路径…':'正在按真实剧本重放当前推演路径并校验模板…');
   try{
     const data=await checkpointRequest('/checkpoint/synthesize',{
       method:'POST',body:{...synthState.request,dry_run:true},timeout:6000
@@ -320,12 +329,13 @@ async function openSynthesizeDialog(){
       synthRenderMissing({reached_node_id:error.data.target_node_id});
       return;
     }
-    const target=error.data?.target_node_label
-      ? '当前推演停在：'+error.data.target_node_label+(error.data.target_node_id?' · '+error.data.target_node_id:'')
-      : '';
-    const fallback=error.data?'':'需先启动 live_server.py；离线 file:// 仍可正常使用路线推演。';
-    synthRenderError(error.message||'推演预览失败',target||fallback,
-      error.data?.available_templates||[]);
+    const target=[error.data?.target_node_label,error.data?.target_node_id].filter(Boolean).join(' · ');
+    const missing=error.code==='template_missing';
+    const mismatch=error.code==='template_script_mismatch';
+    const message=missing?'当前节点还没有真实模板档。':mismatch?'已有模板的剧本与当前推演不匹配。':error.message;
+    const fallback=error.data?'':'请先双击「启动实时服务.bat」。离线时仍可使用路线推演。';
+    synthRenderError(message||'推演预览失败',target||fallback,
+      error.data?.available_templates||[],missing||mismatch);
     synthUpdateButtons();
   }
 }

@@ -13,7 +13,9 @@ import struct
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -178,7 +180,7 @@ class StateReplayTests(unittest.TestCase):
         self.assertTrue(all(key in result["last_source"]
                             for key in [("prm", 2), ("flag_8100", 36)]))
 
-    def test_1st_replay_scope_through_629_event_and_mp2_blocker(self):
+    def test_1st_replay_through_629_map2_to_702_and_preview(self):
         path = [
             {"node_id": "1st/start02#0", "option_index": 0},
             {"node_id": "1st/day01_mp1#0", "option_index": 0},
@@ -201,20 +203,85 @@ class StateReplayTests(unittest.TestCase):
         self.assertEqual(reached["frontier"]["node_id"], "1st/day04_mp1#0")
         self.assertEqual(reached["state"]["prm"][10], 4)
         self.assertEqual(reached["uncovered"], [])
-        # 6/29 map 1 → event menu is replayable; completing the event hits
-        # the not-yet-supported 0x8000 runtime flag write in day04_mp2.
-        event = self.engine.simulate(path + [
-            {"node_id": "1st/day04_mp1#0", "option_index": 0},
-        ])
+        path.append({"node_id": "1st/day04_mp1#0", "option_index": 0})
+        event = self.engine.simulate(path)
         self.assertEqual(event["frontier"]["node_id"], "1st/day04_ORIGAMI1#0")
+        path.append({"node_id": "1st/day04_ORIGAMI1#0", "option_index": 0})
+        second = self.engine.simulate(path)
+        self.assertEqual(second["frontier"]["node_id"], "1st/day04_mp2#0")
+        self.assertEqual(second["state"]["flags_8000"], {3: 1})
+        self.assertEqual(second["state"]["flags_8100"][3], 0)
+        path.extend([
+            {"node_id": "1st/day04_mp2#0", "option_index": 3},
+            {"node_id": "1st/day04_03#0", "option_index": 3},
+        ])
+        friday = self.engine.simulate(path)
+        self.assertEqual(friday["frontier"]["node_id"], "1st/day05_mp2#0")
+        self.assertEqual(friday["state"]["prm"][26], 2)
+        self.assertEqual(friday["state"]["prm"][18], 1)
+        path.extend([
+            {"node_id": "1st/day05_mp2#0", "option_index": 2},
+            {"node_id": "1st/day05_ORIGAMI2#0", "option_index": 1},
+            {"node_id": "1st/day05_ORIGAMI3#0", "option_index": 0},
+        ])
+        result = self.engine.simulate(path)
+        self.assertEqual(result["uncovered"], [])
+        node = result["frontier"]["node_id"]
+        self.assertEqual(node, "1st/day07_ORIGAMI1#0")
+        state = result["state"]
+        self.assertEqual([state["prm"][i] for i in (10, 8, 18)], [7, 2, 2])
+
+        # Supply a mock template in memory. Exercise the real dry-run checks
+        # without creating a transfer slot or a checkpoint file.
+        script = result["frontier"]["script"]
+        entry = dict(id="cp_origami", script=script, node_id=node, target_id=node)
+        raw = make_save(17, self.key, script, "test", {**state["prm"], 18: 1},
+                        [i for i, v in enumerate(state["flags_8100"]) if v],
+                        addresses=self.addresses)
+        manager = SimpleNamespace(key=self.key, addresses=self.addresses, checkpoint_dir=ROOT)
+        with patch("live_server._all_template_entries", return_value=[entry]), \
+                patch("live_server._template_raw", return_value=raw):
+            preview = synthesize_checkpoint_patch(manager, self.engine,
+                                                  {"decisions": path, "dry_run": True})
+        self.assertFalse(preview["applied"])
+        self.assertEqual(preview["target_node_id"], node)
+        self.assertEqual(preview["prm_updates"], {"18": 2})
+        self.assertEqual(preview["flags_8100_updates"], {})
+        self.assertNotIn("flags_8000", preview["replay_state"])
         with self.assertRaises(ReplayError) as ctx:
-            self.engine.simulate(path + [
-                {"node_id": "1st/day04_mp1#0", "option_index": 0},
-                {"node_id": "1st/day04_ORIGAMI1#0", "option_index": 0},
-            ])
-        self.assertEqual(ctx.exception.code, "unsupported_write")
-        self.assertIn("1st/day04_mp2", ctx.exception.message)
-        self.assertIn("0x80000003", ctx.exception.message)
+            self.engine.simulate(path + [{"node_id": node, "option_index": 1}])
+        self.assertEqual(ctx.exception.code, "ending_reached")
+        self.assertEqual(ctx.exception.details["script"], "1st/day07_ORIGAMI1e")
+
+    def test_day04_runtime_flag_is_private_and_unknown_until_written(self):
+        script = "1st/day04_mp2"
+        for f12, f13 in [(0, 0), (0, 1), (1, 0), (1, 1)]:
+            flags = [0] * 756
+            flags[12], flags[13] = f12, f13
+            flags[3] = f12 & f13
+            base = dict(script=script, pc=0x285, flags_8100=flags)
+            m = self.engine.create_machine(base=base)
+            m.run()
+            self.assertEqual(m.state["flags_8000"], {3: 1 - flags[3]})
+            self.assertEqual(m.state["flags_8100"], flags)
+            self.assertFalse(m.touched_flags or m.trace or m.system_writes)
+            self.assertEqual(m.frontier["pc"], 0x307)
+        with self.assertRaises(ReplayError) as ctx:
+            self.engine.simulate(base=dict(script=script, pc=0x2DB))
+        self.assertEqual(ctx.exception.code, "uncovered_condition")
+        self.assertIn("0x8000[3]", ctx.exception.message)
+
+    def test_day05_companion_switch_default_and_explicit_rows(self):
+        script = "1st/day05_01"
+        for code, actor in [(1, "TOUKA"), (2, "ORIGAMI"), (3, "YOSHINO"),
+                            (4, "KURUMI"), (5, "KOTORI"), (0, "TOUKA")]:
+            with self.subTest(code=code):
+                m = self.engine.create_machine(base=dict(script=script, pc=0x146, prm={26: code}))
+                m._step_simple(*self.engine.instruction(script, m.pc))
+                self.assertEqual(self.engine.instruction(script, m.pc)[:2],
+                                 (0x0F, f"1st/day05_{actor}0a"))
+                if actor == "TOUKA":
+                    self.assertEqual(m.pc, 0x10F)
 
     def test_other_early_paths_cover_all_accessible_choices(self):
         # Day-1 morning accessible events: YOSHINO1 / TOUKA1 / ORIGAMI1;

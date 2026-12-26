@@ -309,7 +309,8 @@ def index_blocks(blocks):
 _ENDING_CACHE = {}
 
 
-def prepare_guide(*, assistant=False):
+def load_story():
+    """Shared, version-checked script index. No HTML, DAG or save exports."""
     archive = (GAME / "Data/CHN/Script/Script.pck").read_bytes()
     mapping = json.loads((APP_DIR / "prm_map.json").read_text(encoding="utf-8-sig"))
     pck_sha = hashlib.sha256(archive).hexdigest()
@@ -320,13 +321,19 @@ def prepare_guide(*, assistant=False):
     annotate_history(nodes, blocks)
     memory = blocks.pop("memory")
     story = StoryIndex(blocks, nodes, memory)
+    return story, nodes, mapping, memory, pck_sha
+
+
+def prepare_guide():
+    story, nodes, mapping, memory, pck_sha = load_story()
+    blocks = story.blocks
     feed = PreviewFeed(ROOT, story)
     # Derive the transition table from this script pack. Never load/write a
     # path cache or enumerate the player's possible histories at build time.
     engine = ReplayEngine(blocks, nodes, [p["index"] for p in mapping["parameters"]])
     transition_dag = build_transition_dag(engine, nodes)
     if transition_dag["unsupported"]:
-        locations = sorted({f"{u['script']}@{u['pc']}" for u in transition_dag["unsupported"]})
+        locations = sorted({f"{u['script']}@{u['pc']} {u['reason']}" for u in transition_dag["unsupported"]})
         print("[transition] 尚未覆盖的脚本位置 " + "、".join(locations),
               file=sys.stderr)
     round_gates = analyze_round_gates(nodes, transition_dag)
@@ -341,16 +348,6 @@ def prepare_guide(*, assistant=False):
                    stamp=datetime.now().strftime("%Y-%m-%d %H:%M"))
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     page = (WEB_DIR / "guide.template").read_text(encoding="utf-8")
-    # Keep vault controls and the server bridge out of the standalone HTML.
-    private = {
-        "<!--assistant-link-->": '<a href="#copies">副本管理</a>',
-        "<!--assistant-toggle-->": '<button id="toggleCopies" aria-controls="copyPanel">节点副本</button>',
-    }
-    for marker, name in (("<!--assistant-panel-->", "assistant.html"),
-                         ("/*assistant.css*/", "assistant.css"), ("/*bridge.js*/", "bridge.js")):
-        private[marker] = (WEB_DIR / name).read_text(encoding="utf-8") if assistant else ""
-    for marker, content in private.items():
-        page = page.replace(marker, content if assistant else "")
     for name in ("atlas.css", "atlas.js", "play.css", "play.js", "evidence.js", "early_infer.js",
                  "trial_base.js", "trial.js", "views.js",
                  "locations.css", "locations.js", "save_list.js", "status.css", "status.js", "status_export.js", "live.js",

@@ -3,15 +3,12 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import struct
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT / "app"))
-from build_guide import APP_DIR, OUT, SAVES, prepare_guide
+from build_guide import APP_DIR, OUT, ROOT, SAVES, prepare_guide
 from save_metadata import SIZE, parse_header
 from story_index import PREVIEW_SCRIPT, match_records, publish, write_atomic
 
@@ -28,7 +25,7 @@ def load_key():
             if len(key) != 0x2000 or hashlib.sha256(key).hexdigest() != KEY_HASH:
                 raise ValueError(f"完整 HADP 掩码校验失败：{path}")
             return key
-    raise FileNotFoundError("请将已有的 hadp_key_full.bin 放在 watch_saves.py 旁边")
+    raise FileNotFoundError("请将已有的 hadp_key_full.bin 放在项目根目录或 app 目录")
 
 
 def load_addresses(indices):
@@ -76,6 +73,23 @@ def fingerprint(directory):
     return result
 
 
+def ordinary_record(name, data, mtime, key, addresses, max_local, shared=None):
+    """Read one verified snapshot in memory, independent of the export files."""
+    meta = parse_header(name, data, len(data))
+    if not meta or not meta["savedAt"]:
+        raise ValueError(f"{name} 文件头或保存时间无效")
+    plain = decode(data, key)
+    script = text_at(plain, 0x1DF0, 0x1E30)
+    if not script or any(plain[-24:]):
+        raise ValueError(f"{name} 剧本名或尾部校验失败")
+    return dict(slot=meta["slotNumber"], file=name, saved_at=meta["savedAt"],
+                script=script, preview=text_at(plain, 0xC0, 0x3E4),
+                prm={str(i): struct.unpack_from("<i", plain, addr)[0]
+                     for i, addr in addresses.items()},
+                flags_8100=flags(plain, 0x11B0, max_local, 0x1210),
+                flags_8200=shared, mtime_ms=mtime // 1_000_000)
+
+
 class SaveWatcher:
     def __init__(self, directory, feed):
         self.directory = directory
@@ -95,19 +109,10 @@ class SaveWatcher:
             if name == "System.dat":
                 continue
             data = (self.directory / name).read_bytes()
-            meta = parse_header(name, data, size)
-            if not meta or not meta["savedAt"]:
-                raise ValueError(f"{name} 文件头或保存时间无效")
-            plain = decode(data, self.key)
-            script = text_at(plain, 0x1DF0, 0x1E30)
-            if not script or any(plain[-24:]):
-                raise ValueError(f"{name} 剧本名或尾部校验失败")
-            rows.append(dict(slot=meta["slotNumber"], file=name, saved_at=meta["savedAt"],
-                             script=script, preview=text_at(plain, 0xC0, 0x3E4),
-                             prm={str(i): struct.unpack_from("<i", plain, addr)[0]
-                                  for i, addr in self.addresses.items()},
-                             flags_8100=flags(plain, 0x11B0, self.scan.max_local, 0x1210),
-                             flags_8200=shared, mtime_ms=mtime // 1_000_000))
+            if len(data) != size:
+                raise ValueError(f"{name} 读取过程中长度变化")
+            rows.append(ordinary_record(name, data, mtime, self.key, self.addresses,
+                                        self.scan.max_local, shared))
         return rows
 
     def refresh(self):

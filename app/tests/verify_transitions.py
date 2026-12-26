@@ -54,33 +54,39 @@ def advance(m, choices):
     return m
 
 
+def visits(m, path=(), results=None, depth=None):
+    nid = m.frontier["node_id"]
+    if results is not None:
+        results[packed(nid, m.state)].add(path)
+    yield m, path
+    if depth == 0:
+        return
+    for i, item in enumerate(m.frontier["node"]["items"]):
+        event = item.get("event", "")
+        if not event.startswith("1st/nig_"):
+            continue
+        try:
+            child = advance(m, [i])
+        except ReplayError as exc:
+            if exc.code != "map_option_unreachable":
+                raise
+            continue
+        assert child.frontier["node_id"] == nid
+        new = path + ((nid, i),)
+        if results is not None:
+            results[packed(event, child.script_entries[event])].add(new)
+        yield from visits(child, new, results, None if depth is None else depth - 1)
+
+
 def day_one_returns(root, results):
     """Exercise every order on both maps with the unique +3 Touka main
     prefix. Group at the overnight reset, before combining with 6/27.
     """
-    def visits(m, path=()):
-        nid = m.frontier["node_id"]
-        results[packed(nid, m.state)].add(path)
-        yield m, path
-        for i, item in enumerate(m.frontier["node"]["items"]):
-            event = item.get("event", "")
-            if not event.startswith("1st/nig_"):
-                continue
-            try:
-                child = advance(m, [i])
-            except ReplayError as exc:
-                if exc.code != "map_option_unreachable":
-                    raise
-                continue
-            assert child.frontier["node_id"] == nid
-            new = path + ((nid, i),)
-            results[packed(event, child.script_entries[event])].add(new)
-            yield from visits(child, new)
 
     groups = {}
-    for a, first in visits(root):
+    for a, first in visits(root, results=results):
         prefix = first + (("1st/day01_mp1#0", 1), ("1st/day01_TOUKA1#0", 1))
-        for b, path in visits(advance(a, [1, 1]), prefix):
+        for b, path in visits(advance(a, [1, 1]), prefix, results):
             side = first + path[len(prefix):]
             next_day = advance(b, [0, 0])
             key = packed(next_day.frontier["node_id"], next_day.state)
@@ -89,6 +95,121 @@ def day_one_returns(root, results):
     print("6/26 side orders", sum(len(paths) for _, paths in groups.values()),
           "overnight states", len(groups), flush=True)
     return list(groups.values())
+
+
+def overnight_vm(groups):
+    """VM-only side histories. After one 6/28 return both location
+    parameters have been overwritten. Only flags 27 and 35 survive.
+    """
+    first = defaultdict(set)
+    second = defaultdict(set)
+    for m, paths in groups:
+        first[m.state["flags_8100"][27]].update(paths)
+    for a, x in visits(advance(groups[0][0], [1])):
+        for b, y in visits(advance(a, [3, 1])):
+            morning = advance(b, [0, 1])
+            second[morning.state["flags_8100"][35]].add(x + y)
+    print("6/27 side orders", sum(map(len, second.values())), flush=True)
+    return {flag: frozenset(x + y for x in first[0] for y in paths)
+            for flag, paths in second.items()}
+
+
+def day_three_vm(roots, results, prior, orders):
+    """Branch all VM choices within the selected invariant morning groups.
+    No DAG or score rules are consulted, including for double menus and BEs.
+    """
+    observed = {}
+    covered, places = set(), set()
+    def save_map(m, path):
+        nid = m.frontier["node_id"]
+        # Restrict only on fields that cannot change on these returns.
+        if m.state["prm"][9] != 1 or m.state["prm"][16] != 2:
+            return
+        for flag in (0, 1):
+            # Replay the same choices with a real earlier visit setting #35.
+            parent = m
+            if flag:
+                actions = []
+                for key, i in path:
+                    if key == "1st/day02_mp1#0":
+                        actions.append(8)
+                    actions.append(i)
+                base = m.engine.create_machine([], capture_scripts=True)
+                base.state = State(base.state)
+                base.run()
+                while base.frontier["node_id"].startswith("1st/start"):
+                    base = advance(base, [0])
+                base.state["flags_8200"][8] = m.state["flags_8100"][34]
+                parent = advance(base, actions)
+                assert parent.state["flags_8100"][35] == 1
+            for child, side in visits(parent, depth=2):
+                if not side:
+                    continue
+                places.update(side)
+                key = packed(nid, child.state)
+                results[key].add(path + side)
+                prior[key] = orders[flag]
+
+    def walk(m, path):
+        nid = m.frontier["node_id"]
+        if not nid.startswith("1st/day03_"):
+            # Rinne goes through day04_RINNE1 without another menu.
+            assert any(s.startswith("1st/day04_") for s in m.script_entries), nid
+            return
+        results[packed(nid, m.state)].add(path)
+        if m.frontier["node"]["map"]:
+            save_map(m, path)
+        for i, item in enumerate(m.frontier["node"]["items"]):
+            if item.get("event", "").startswith("1st/nig_") or (nid, i) in path:
+                continue  # normalize idempotent re-inspection to first visits
+            new = path + ((nid, i),)
+            child = m.branch(dict(node_id=nid, option_index=i))
+            step = child._step_simple
+
+            def watch(op, text, nxt):
+                s = child.script
+                if op == 0x50 and s.startswith("1st/day03_"):
+                    if s not in observed:
+                        mes = [pc for pc, opcode, _ in m.engine.script_data(s)["seq"] if opcode == 0x50]
+                        observed[s] = {mes[0], mes[-1]}
+                    if child.pc in observed[s]:
+                        results[packed(f"{s}@{child.pc}", child.state)].add(new)
+                return step(op, text, nxt)
+
+            child._step_simple = watch
+            ended = False
+            try:
+                child.run()
+            except ReplayError as exc:
+                if exc.code == "map_option_unreachable":
+                    continue
+                if exc.code != "ending_reached":
+                    raise
+                results[packed(f"{child.script}@{child.pc}", child.state)].add(new)
+                ended = True
+            finally:
+                del child._step_simple
+            record(child, new)
+            if not ended:
+                walk(child, new)
+
+    def record(machine, path):
+        for script, state in machine.script_entries.items():
+            if script.startswith("1st/day03_"):
+                results[packed(script, state)].add(path)
+                covered.add(script)
+
+    for machine, path in roots:
+        record(machine, path)
+        for bit in (0, 1):
+            machine.state["flags_8200"][8] = bit
+            walk(machine, path)
+    scripts = {s for s in roots[0][0].engine.blocks if s.startswith("1st/day03_")}
+    assert scripts - covered == {"1st/day03_ORIGAMI0"}, scripts - covered
+    assert len(places) == 9, places
+    print("6/28 VM", len(roots), "prefixes,", len(covered), "scripts,",
+          len(places), "side entrances,", sum(k[0].startswith("1st/day03_") for k in results),
+          "targets", flush=True)
 
 
 def prior_histories(groups):
@@ -149,6 +270,7 @@ def enumerate_vm(idx, system, rows, gates=range(4)):
     failures = Counter()
     side_bases = {}
     prior = {}
+    day_three = []
 
     def save(key, path, extra):
         results[key].add(path)
@@ -195,6 +317,13 @@ def enumerate_vm(idx, system, rows, gates=range(4)):
             if script.startswith(("1st/day01_", "1st/day02_", "1st/nig_")):
                 save(packed(script, state), path, extra)
         if nid.startswith("1st/day03_"):
+            # Select complete strata by per-slot invariants preserved by
+            # all later choices. Keep *every* matching earlier VM prefix.
+            p, f = machine.state["prm"], machine.state["flags_8100"]
+            if (f[28] and f[29] and p[7] == 2 and p[15] == 0 and
+                ((nid == "1st/day03_01b#0" and f[36] and (p[9], p[13]) in ((1, 3), (2, 2))) or
+                 (nid == "1st/day03_RINNE1#0" and p[9] == 6 and p[13] == 4))):
+                day_three.append((machine, path))
             return
         if not nid.startswith(("1st/start", "1st/day01_", "1st/day02_")):
             raise AssertionError(nid)
@@ -238,7 +367,9 @@ def enumerate_vm(idx, system, rows, gates=range(4)):
             prologue(m)
             for machine in roots.values():
                 if not gate and not historical:
-                    histories = prior_histories(day_one_returns(machine, results))
+                    groups = day_one_returns(machine, results)
+                    histories = prior_histories(groups)
+                    orders = overnight_vm(groups)
                 for i, item in enumerate(machine.frontier["node"]["items"]):
                     if item.get("event", "").startswith("1st/nig_"):
                         continue
@@ -256,6 +387,8 @@ def enumerate_vm(idx, system, rows, gates=range(4)):
                     visit(machine.branch(dict(node_id=nid, option_index=i)),
                           path + ((nid, i),), extra=True)
     print("VM stops", failures, flush=True)
+    if day_three:
+        day_three_vm(day_three, results, prior, orders)
     return results, prior
 
 
@@ -288,7 +421,8 @@ def samples(idx, rows, table, prior):
         groups[s].append(k)
     keys = [rng.choice(g) for g in groups.values()]
     for side in (24, 25):
-        g = [k for k in table if dict(k[1]).get(side) == 2 and "_mp" in k[0] and "#" in k[0]]
+        g = [k for k in table if dict(k[1]).get(side) == 2 and "_mp" in k[0] and "#" in k[0]
+             and not k[0].startswith("1st/day03_")]
         keys += rng.sample(g, 5)
     amb = [k for g in groups.values() for k in g if len(table[k]) > 1 and k not in keys]
     keys += rng.sample(amb, 15)
@@ -306,6 +440,20 @@ def samples(idx, rows, table, prior):
         lines = [k for k in table if k[0].startswith(event + "@")]
         assert lines, event
         append(rng.choice(lines), "late-" + event)
+    third = defaultdict(list)
+    for key in table:
+        if key[0].startswith("1st/day03_"):
+            third[key[0]].append(key)
+    for stage, group in sorted(third.items()):
+        append(rng.choice(group), "6/28-" + stage)
+    for map_no in (1, 2):
+        group = third[f"1st/day03_mp{map_no}#0"]
+        for flag in (0, 1):
+            for count in (1, 2):
+                choices = [k for k in group if (35 in k[2]) == flag and dict(k[1]).get(23+map_no) == count]
+                append(rng.choice(choices), f"return-{map_no}-{flag}-{count}")
+    for i, key in enumerate(rng.sample([k for group in third.values() for k in group], 100)):
+        append(key, f"day3-random-{i:03d}")
     print("cases", len(cases), "ambiguous", sum(c["paths"] > 1 for c in cases), flush=True)
     return cases
 

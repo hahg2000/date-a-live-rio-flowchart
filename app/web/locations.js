@@ -70,10 +70,10 @@ function applyLocations(records,warning=''){
   const previous=activeSave();
   const previousPin=pinnedSlot;
   lastSnapshot=state;locationError=warning;
-  exportedPositions=[...records].sort((a,b)=>b.saved_at.localeCompare(a.saved_at)||b.slot-a.slot);
+  exportedPositions=records.map(dagPosition).sort((a,b)=>b.saved_at.localeCompare(a.saved_at)||b.slot-a.slot);
   newestLocation=exportedPositions[0]||null;
   if(!exportedPositions.some(r=>r.slot===pinnedSlot))pinnedSlot=null;
-  if(!assistant&&records.every(r=>Number.isSafeInteger(r.mtime_ms))){
+  if(records.every(r=>Number.isSafeInteger(r.mtime_ms))){
     slots=records.map(r=>({name:r.file,slotNumber:r.slot,savedAt:r.saved_at,time:r.mtime_ms}));
     asOf='本地只读快照';
   }
@@ -119,10 +119,10 @@ async function refreshLocations(){
   if(fetchingPositions)return;
   fetchingPositions=true;
   try{
-    const result=await (assistant?assistant.previews():loadOfflinePositions());
+    const result=await loadOfflinePositions();
     applyLocations(result.records,result.warning)
   }catch(e){
-    locationError=assistant?'存档预览同步中断，请检查助手窗口。':e.message;
+    locationError=e.message;
     $('saveList').textContent='本机存档 !';$('saveList').title=locationError;
     lastSnapshot='';
     if($('saveOverview').open)showSaveRows()

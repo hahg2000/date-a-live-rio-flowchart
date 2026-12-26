@@ -13,14 +13,14 @@ from struct import unpack_from
 
 from early_rules import GATE_FIELDS, scan_early_references
 from state_replay import (
-    A2, COMPARE, ENTRY, LOCAL, PRM, SYSTEM, TEMP, _i32,
+    A2, COMPARE, ENTRY, LOCAL, PRM, SYSTEM, TEMP, ReplayError, _i32,
 )
 from stsc import U32
 
-SCOPE_PREFIXES = ("1st/start", "1st/day01_", "1st/day02_")
-# Historical [7] is copied to local [18] in day02_01b. The other system
-# references surviving control-flow folding are prologue controls.
-SYSTEM_INPUTS = (0, 6, 7, 9, 10)
+SCOPE_PREFIXES = ("1st/start", "1st/day01_", "1st/day02_", "1st/day03_")
+# [7] is mirrored in local [18] until the investigation overwrites it.
+# [8] is an unknown historical input, never the current global value.
+SYSTEM_INPUTS = (0, 6, 7, 8, 9, 10)
 INTERESTING = {1, 6, 7, 13, 15, 18, 21, 22, 23, 26, 27, 29, 30,
                0x50, 0x54, 0x5A, 0x78, 0x79, 0x8E}
 
@@ -80,7 +80,11 @@ class Compiler:
         self.edges = defaultdict(list)
         self.sides = {}
         self.menus = {}
+        self.choice_pcs = {}
         self.pages = {}
+        self.repeats = {}
+        self.endings = {}
+        self.pc = ENTRY
 
     def table(self, s):
         if s in self.tables:
@@ -113,6 +117,16 @@ class Compiler:
                 skip[pc] = a if a == b else pc
             else:
                 skip[pc] = pc
+        # A backwards Goto can point at a display instruction whose
+        # continuation was not known during the reverse pass.
+        for pc, target in skip.items():
+            seen = set()
+            while target != skip.get(target, target):
+                if target in seen:
+                    raise ValueError(f"无进展的跳转 {s}@{target:#x}")
+                seen.add(target)
+                target = skip[target]
+            skip[pc] = target
         self.tables[s] = block, data["by_pc"], skip
         return self.tables[s]
 
@@ -134,6 +148,7 @@ class Compiler:
 
     def walk(self, s, start, initial=None):
         """Symbolically follow a single file. Guards refer to segment inputs."""
+        self.script, self.pc = s, start
         block, code, skip = self.table(s)
         # Gallery replay [0]=1 never belongs to a new-game prefix.
         pending = [(start, {LOCAL: 0, **(initial or {})}, (), (), (), ())]
@@ -141,7 +156,7 @@ class Compiler:
             pc, env, req, ops, stack, lines = pending.pop()
             seen = set()
             while True:
-                pc = skip[pc]
+                self.pc = pc = skip[pc]
                 if (pc, stack) in seen:
                     raise ValueError(f"段内循环 {s}@{pc:#x}")
                 seen.add((pc, stack))
@@ -227,10 +242,20 @@ class Compiler:
             elif op == 0x5A:
                 dest = self.vm.map_by_script[s.casefold()]["id"]
                 self.pages[s][pc] = ops
+            elif op == 0x8E:
+                self.endings[s] = pc
+                lines += ((pc, pc, len(ops)),)
             elif dest and not dest.startswith(SCOPE_PREFIXES):
-                if not dest.startswith("1st/day03_"):
+                if not dest.startswith("1st/day04_"):
                     raise ValueError(f"未处理的跳转 {s} → {dest}")
                 dest = None
+            if dest == source and choice >= 0:
+                # A repeated inspection can set only its own local bit.
+                # Count first visits, but retain Mes stops on revisits too.
+                if (len(ops) != 1 or ops[0][::2] != ("=", 1)
+                        or self.refs[ops[0][1]] & 0xFFFF0000 != LOCAL):
+                    raise ValueError(f"未证实单调的重复菜单 {source}")
+                self.repeats.setdefault(source, set()).add(ops[0][1])
             self.edges[source].append((dest, choice, req, ops, lines))
 
     def map_choices(self, node, s):
@@ -280,13 +305,10 @@ class Compiler:
             side = f"{nid}:{i}"
             self.sides[side] = event
             self.edges[nid].append((side, i, req, ops, ()))
-            first_report = len(self.unsupported)
             for op, pc, to, guard, effects, lines in self.walk(event, ENTRY, env):
                 if to and to != s:
                     raise ValueError(f"支线返回异常 {event} → {to}")
                 self.edges[side].append((to, -1, guard, effects, lines))
-            for item in self.unsupported[first_report:]:
-                item.update(node=nid, choice=i)
 
     def compile(self, nodes):
         self.next_mes = {}
@@ -297,7 +319,7 @@ class Compiler:
         for s in sorted(self.next_mes):
             if s.startswith(SCOPE_PREFIXES):
                 self.pages[s] = {}
-                self.link(s, -1, s, ENTRY)
+                self.checked(s, self.link, s, -1, s, ENTRY)
         for n in nodes:
             nid = n["id"]
             if not nid.startswith(SCOPE_PREFIXES) or n.get("scene"):
@@ -305,14 +327,26 @@ class Compiler:
             s = nid.split("#")[0]
             self.menus[nid] = s
             if n["map"]:
-                self.map_choices(n, s)
+                self.checked(s, self.map_choices, n, s)
             else:
-                rows = self.vm.preload_menu_choices(s, n["menuOffset"])
-                # Use the VM's text/number disambiguation, even for reordered items.
-                machine = self.vm.create_machine()
-                for i in range(len(n["items"])):
-                    row = machine._choose_menu_option(n, i, rows)
-                    self.link(nid, i, s, row["target"])
+                self.checked(s, self.menu_choices, n, s)
+
+    def menu_choices(self, node, s):
+        self.pc = node["menuOffset"]
+        rows = self.vm.preload_menu_choices(s, self.pc)
+        self.choice_pcs[node["id"]] = [row["pc"] for row in rows]
+        # Use the VM's text/number disambiguation, even for reordered items.
+        machine = self.vm.create_machine()
+        for i in range(len(node["items"])):
+            row = machine._choose_menu_option(node, i, rows)
+            self.link(node["id"], i, s, row["target"])
+
+    def checked(self, script, fn, *args):
+        self.script, self.pc = script, ENTRY
+        try:
+            fn(*args)
+        except (ValueError, ReplayError) as exc:
+            self.unsupported.append(dict(script=self.script, pc=hex(self.pc), reason=str(exc)))
 
 
 def _reads(tree, index):
@@ -339,10 +373,47 @@ def _consistent(req):
     return True
 
 
+def _project_history(edges, index):
+    """Existentially eliminate one historical bit at its sole read site.
+
+    The two continuations are distinguished by script until the join, then
+    by the local event bit. Histories are not extra player decisions.
+    """
+    def replace(expr, bit):
+        if not isinstance(expr, tuple):
+            return expr
+        if expr[0] == "r":
+            return bit if expr[1] == index else expr
+        if expr[0] == "!":
+            x = replace(expr[1], bit)
+            return ("!", x) if isinstance(x, tuple) else not x
+        return _expr(expr[0], replace(expr[1], bit), replace(expr[2], bit))
+
+    sites = set()
+    for n, rows in edges.items():
+        for row in rows:
+            if not _reads(row[2], index):
+                continue
+            sites.add((n, row[1]))
+            possible = False
+            for bit in (0, 1):
+                guard = True
+                for term in row[2]:
+                    guard = _expr("&&", guard, replace(term, bit))
+                possible = _expr("||", possible, guard)
+            if possible is False:
+                raise ValueError(f"不可达的历史条件 {n}")
+            row[2] = () if possible is True else (possible,)
+    if len(sites) > 1:
+        raise ValueError(f"多个相关的历史读取点 {sites}")
+
+
 def _schedule(c):
-    """Unroll only map returns. Each loop increments a script-bounded counter.
+    """Unroll bounded map returns and monotone inspection menus.
     Store repeated names, not copies of edges or concrete game states."""
     group, members, limit = {}, {}, {}
+    for nid, bits in c.repeats.items():
+        limit[nid] = len(bits)
     for s, pages in c.pages.items():
         if not pages:
             continue
@@ -417,6 +488,8 @@ def _add_masks(dag):
                         edge[-1] |= 1 << g
                         if to:
                             nxt = _apply(state, ops)
+                            if n == to and nxt == state:
+                                continue
                             pending[to][tuple(nxt[i] for i in live[to])] = nxt
         if any(pending.values()):
             raise ValueError(f"地图展开不足 {list(pending)}")
@@ -437,6 +510,74 @@ def dag_gate_reach(dag):
     return reach
 
 
+def _overnight(dag, pos):
+    """Factor independent side visits before the second overnight reset.
+
+    A story selection rewrites the page and navigation bit. The only other
+    effects of a side visit are location, counters and local side flags.
+    Verify that projection against *all* compiled story and side edges.
+    """
+    graph = dag["transitions"]
+    carry = [pos[i] for i in (PRM | 11, PRM | 12, LOCAL | 27, LOCAL | 35)]
+    daily = {pos[PRM | i] for i in (24, 25)} | {pos[LOCAL | i] for i in range(10, 16)}
+    nav = {pos[PRM | 1], pos[LOCAL | 8], pos[LOCAL | 9]}
+    side_fields = daily | set(carry)
+    maps = sorted({k.split(":")[0] for k in dag["sideScripts"]
+                   if k.startswith(("1st/day01_", "1st/day02_"))})
+    for n, edges in graph.items():
+        if n in dag["sideScripts"]:
+            continue
+        for to, _, req, ops, *_ in edges:
+            if to in dag["sideScripts"]:
+                continue
+            if side_fields.intersection(_fields(req)) or any(
+                    op == "c" and v in side_fields for op, _, v in ops):
+                raise ValueError(f"主线依赖支线记录 {n}")
+            if any(i in side_fields and (op != "=" or v or not n.endswith("_01a"))
+                   for op, i, v in ops):
+                raise ValueError(f"主线修改支线记录 {n}")
+            if n in maps and not {pos[PRM | 1], pos[LOCAL | 9]} <= {
+                    i for op, i, _ in ops if op == "="}:
+                raise ValueError(f"主线未重新定位地图页 {n}")
+
+    states = {(0,) * dag["width"]: (1, {})}
+    for nid in maps:
+        moves = []
+        for to, ci, req, ops, _, gate in graph[nid]:
+            if to not in dag["sideScripts"]:
+                continue
+            [(back, _, cond, writes, _, mask)] = graph[to]
+            if (cond or back != nid.split("#")[0] or gate != 15 or mask != 15
+                    or not set(_fields(req)) <= daily
+                    or any(i not in side_fields | nav or op == "c" for op, i, _ in (*ops, *writes))):
+                raise ValueError(f"支线依赖主线或周目 {to}")
+            moves.append((ci, req, [x for x in (*ops, *writes) if x[1] in side_fields]))
+        # Merge by state at every return, then forget fields reset by _01a.
+        out = {}
+        while states:
+            layer = {}
+            for state, (count, hits) in states.items():
+                _merge(out, state, count, hits)
+                for ci, guard, ops in moves:
+                    if all(_value(t, state) for t in guard):
+                        _merge(layer, _apply(state, ops), count, hits, (nid, ci))
+            states = layer
+        states = out
+        if nid.endswith("_mp2#0"):
+            day = int(nid.split("_")[0].removeprefix("1st/day"))
+            reset = f"1st/day{day+1:02}_01a"
+            for _, _, _, ops, *_ in graph[reset]:
+                if {i for _, i, _ in ops if i in side_fields} != daily:
+                    raise ValueError(f"跨日清零范围改变 {reset}")
+            states = {}
+            for state, (count, hits) in out.items():
+                key = tuple(0 if i in daily else x for i, x in enumerate(state))
+                _merge(states, key, count, hits)
+    return dict(fields=carry, maps=maps, rows=[
+        ([state[i] for i in carry], count, [list(hits.get(n, {}).items()) for n in maps])
+        for state, (count, hits) in states.items()])
+
+
 def build_transition_dag(engine, nodes, prm_fields=(), flag_fields=(),
                          scene_by_script=None, system_flags=None):
     """All target scripts come from the VM, including those without UI nodes."""
@@ -454,25 +595,36 @@ def build_transition_dag(engine, nodes, prm_fields=(), flag_fields=(),
         for i in (9, 10):
             inputs[i] = i < len(system) and system[i]
         roots[str(g)] = [comp.pos[SYSTEM | k] for k, v in inputs.items() if v]
-    order = _schedule(comp)
-    transitions = {}
-    for n in order:
-        if n in transitions:
-            continue
-        transitions[n] = [[to, i, tuple(dict.fromkeys(req)), ops, lines, 0]
-                          for to, i, req, ops, lines in comp.edges[n] if _consistent(req)]
-    # All 6/27 paths mirror the historical system bit before the first
-    # dialogue in day02_01b. Later changes in System.dat must not rewrite it.
+    # Do not infer from an incomplete graph. Keep diagnostics in the page.
+    # [7] affects local [18] and day02_01b dialogue only. If an investigation
+    # resets [18], both histories give the same choice prefix. Use a single
+    # representative even when the saved [18] now describes an inspection.
     dag = dict(version=2, start="1st/start", roots=roots, width=len(comp.refs),
                gateFields=list(GATE_FIELDS), prmFields=pf, flagFields=ff,
                mirror=[comp.pos[SYSTEM | 7], 18], decisionNodes=list(comp.menus),
-               order=order, transitions=transitions, sideScripts=comp.sides,
+               menuOffsets={n["id"]: n["menuOffset"] for n in nodes
+                            if n["id"] in comp.menus and n.get("menuOffset")},
+               choicePcs=comp.choice_pcs, order=[], transitions={}, sideScripts=comp.sides,
+               repeats=sorted(comp.repeats), endings=comp.endings,
                unsupported=comp.unsupported)
-    _add_masks(dag)
-    for n, edges in transitions.items():
-        transitions[n] = [edge for edge in edges if edge[-1]]
     dag["stageNodes"] = sorted(set(comp.menus) | {
         name + "#scene" for name in comp.next_mes})
+    if comp.unsupported:
+        return dag
+    try:
+        dag["order"] = _schedule(comp)
+        transitions = dag["transitions"]
+        for n in dict.fromkeys(dag["order"]):
+            transitions[n] = [[to, i, tuple(dict.fromkeys(req)), ops, lines, 0]
+                              for to, i, req, ops, lines in comp.edges[n] if _consistent(req)]
+        _project_history(transitions, comp.pos[SYSTEM | 8])
+        _add_masks(dag)
+        for n, edges in transitions.items():
+            transitions[n] = [edge for edge in edges if edge[-1]]
+        dag["overnight"] = _overnight(dag, comp.pos)
+    except ValueError as exc:
+        comp.unsupported.append(dict(script="DAG", pc="graph", reason=str(exc)))
+        dag.update(order=[], transitions={})
     return dag
 
 
@@ -520,7 +672,7 @@ def _stops(lines, scene, pc):
     return {length for a, b, length in lines if a <= pc <= b}
 
 
-def _plan(dag, goal, gate, exact):
+def _plan(dag, goal, gate, exact, prior=None):
     """Resolve the target before doing any forward work. A script name by
     itself means FileJump entry. @offset is a Mes, #0 a menu, #scene a scene."""
     script, sep, raw = goal.partition("@")
@@ -535,6 +687,11 @@ def _plan(dag, goal, gate, exact):
         for to, ci, guard, ops, lines, mask in dag["transitions"][n]:
             if not mask & (1 << gate):
                 continue
+            if prior:
+                if n in dag["overnight"]["maps"] and to in dag["sideScripts"]:
+                    continue
+                if to == "1st/day03_01a":
+                    ops = [*ops, *prior[0]]
             stops = _stops(lines, scene, pc) if here and (scene or sep) else ()
             useful = False
             if to in suffix:
@@ -585,6 +742,54 @@ def _merge(slot, key, count, hits, choice=None):
     slot[key] = total + count, counts
 
 
+def _prior(dag, goal, prm, flags):
+    # Only after the normal reset. The Rinne bypass retains yesterday's
+    # counters. A first nig_ FileJump precedes the write of Prm[12].
+    p = lambda i: prm.get(i, prm.get(str(i)))
+    if (p(10) != 3 or not goal.startswith(("1st/day03_", "1st/nig_"))
+            or goal.startswith(("1st/day03_RINNE1", "1st/day03_01a#scene"))
+            or goal == "1st/day03_01a" or None in (p(24), p(25)) or len(flags) <= 35):
+        return None
+    visits = p(24) + p(25)
+    inside = goal.startswith("1st/nig_") and "@" not in goal
+    if inside and visits == 1 and goal.endswith("#scene"):
+        return None
+    wanted = [None if visits else p(11), None if visits > int(inside) else p(12),
+              flags[27], flags[35]]
+    info = dag["overnight"]
+    rows = [(vals, count, hist) for vals, count, hist in info["rows"]
+            if all(v is None or v == x for x, v in zip(vals, wanted))]
+    if not rows:
+        return None
+    effects = [("=", i, v) for i, v in zip(info["fields"], rows[0][0])]
+    return effects, rows
+
+
+def _product(info, rows, count, hits):
+    # Join independent distributions only once, after solving the main path.
+    # An absent map visit contributes the empty mask, including on a BE.
+    weight = sum(k for _, k, _ in rows)
+    for n, bucket in hits.items():
+        if n not in info["maps"]:
+            for mask in bucket:
+                bucket[mask] *= weight
+    for j, n in enumerate(info["maps"]):
+        sides = defaultdict(int)
+        for _, _, groups in rows:
+            for mask, k in groups[j]:
+                sides[mask] += k
+        sides[0] = weight - sum(sides.values())
+        story = hits.get(n, {})
+        story[0] = count - sum(story.values())
+        result = defaultdict(int)
+        for x, a in story.items():
+            for y, b in sides.items():
+                if (x | y) and a and b:
+                    result[x | y] += a * b
+        hits[n] = result
+    return count * weight
+
+
 def solve_dag(dag, target_stage, prm, flags):
     gate = sum(1 << bit for bit, i in enumerate(dag["gateFields"])
                if i < len(flags) and flags[i])
@@ -596,7 +801,8 @@ def solve_dag(dag, target_stage, prm, flags):
     pending = defaultdict(dict)
     pending[dag["start"]][root] = 1, {}
     final = {}
-    for n, at, bounds, edges in _plan(dag, target_stage, gate, exact):
+    prior = _prior(dag, target_stage, prm, flags) if not dag["unsupported"] else None
+    for n, at, bounds, edges in _plan(dag, target_stage, gate, exact, prior):
         states = pending.pop(n, {})
         if bounds is None:
             continue
@@ -614,12 +820,16 @@ def solve_dag(dag, target_stage, prm, flags):
                     _merge(final, 0, count, hits, choice)
                 elif to:
                     new = _apply(state, ops)
+                    if to == n and state == new:
+                        continue
                     if n.startswith("1st/start") or n == "1st/day01_01b":
                         # Same normalized day01 prefix for prologue/skip choices.
                         pending[to][new] = 1, {}
                     else:
                         _merge(pending[to], new, count, hits, choice)
     total, hits = final.get(0, (0, {}))
+    if prior and total:
+        total = _product(dag["overnight"], prior[1], total, hits)
     evidence, ambiguity = {}, {}
     for n, options in hits.items():
         common = -1 if sum(options.values()) == total else 0

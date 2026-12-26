@@ -3,7 +3,7 @@
 const dagCache={dag:null};
 function transitionDag(){
   const dag=data?.transitionDag;
-  if(dag?.version!==2)return null;
+  if(dag?.version!==2||dag.unsupported?.length)return null;
   if(dagCache.dag!==dag){
     dagCache.dag=dag;
     dagCache.scripts=new Map(dag.stageNodes.map(id=>{
@@ -11,18 +11,73 @@ function transitionDag(){
       return [path.toLowerCase(),path]
     }));
     dagCache.decisions=new Set(dag.decisionNodes);
+    dagCache.menus=new Map();
+    for(const [id,pc] of Object.entries(dag.menuOffsets||{})){
+      const path=id.split('#')[0];
+      if(!dagCache.menus.has(path))dagCache.menus.set(path,[]);
+      dagCache.menus.get(path).push([pc,id])
+    }
   }
   return dag
 }
 
+function dagOffset(row){
+  return Number(row.anchor?.offset??row.anchor?.file_off??row.file_off??row.lineOffset)
+}
+
+function dagAtMenu(menus,pc){
+  return menus?.find(([offset,id])=>offset===pc||dagCache.dag.choicePcs?.[id]?.includes(pc))?.[1]
+}
+
+function dagMenu(script,row){
+  const menus=dagCache.menus.get(script),pc=dagOffset(row);
+  if(!menus)return null;
+  const menu=dagAtMenu(menus,pc);
+  if(menu)return menu;
+  if(menus.length>1&&pc>0){
+    // An answer bypassing menu #1 may be stored *after* its code. Follow
+    // the containing VM segment, not the most recent numeric offset.
+    const graph=dagCache.dag.transitions;
+    const owners=new Set();
+    for(const id of [script,...menus.map(([,id])=>id)]){
+      for(const [to,,,,lines] of graph[id]){
+        if(lines.some(([lo,hi])=>lo<=pc&&pc<=hi))
+          owners.add(menus.some(([,id])=>id===to)?to:id)
+      }
+    }
+    if(owners.size===1)return [...owners][0]
+  }
+  return menus.find(([,id])=>id===row.nodeId)?.[1]??(menus.length===1?menus[0][1]:null)
+}
+
+function dagPosition(row){
+  const dag=transitionDag();
+  if(!dag||typeof row.script!=='string')return row;
+  const script=dagCache.scripts.get(scriptPath(row.script));
+  let id;
+  if(dagCache.menus.get(script)?.length>1)id=dagMenu(script,row);
+  if(dag.endings?.[script]&&!dagCache.menus.has(script)){
+    const pair=Object.entries(independentEndings).find(([,v])=>v.script===script);
+    if(pair)id=pair[0].split(':')[0]
+  }
+  if(!id||id===row.nodeId)return row;
+  const node=lookup.get(id);
+  return {...row,nodeId:id,chapter:node.chapter,nodeName:node.title}
+}
+
 function dagStageKey(row){
   const script=dagCache.scripts.get(scriptPath(row.script));
-  if(!script||script.startsWith('1st/nig_')&&![1,2].includes(row.prm?.[10]))return null;
+  if(!script||script.startsWith('1st/nig_')&&![1,2,3].includes(row.prm?.[10]))return null;
   // Use the actual line, including lines after the menu and no-menu events.
   // A nearby node in a different file is only a canvas location.
-  const pc=row.anchor?.kind==='Mes'?row.anchor.offset:Number(row.lineOffset);
-  if(Number.isInteger(pc)&&pc>0)return script+'@'+pc;
-  if(dagCache.decisions.has(script+'#0'))return script+'#0';
+  const pc=dagOffset(row),kind=row.anchor?.kind;
+  const menus=dagCache.menus.get(script);
+  if(kind==='SetChoice'||kind==='ShowChoices'||dagAtMenu(menus,pc))
+    return dagMenu(script,row);
+  if(!menus&&dagCache.decisions.has(script+'#0')&&kind!=='ScriptStart')return script+'#0';
+  if((!kind||kind==='Mes'||kind==='Ending')&&Number.isInteger(pc)&&pc>0)return script+'@'+pc;
+  if(kind==='ScriptStart')return script;
+  if(menus)return dagMenu(script,row)||script+'#scene';
   return script+'#scene'
 }
 
@@ -88,7 +143,7 @@ function dagMatches(state,bounds){
   }
   return true
 }
-function dagPlan(dag,target,gate,exact){
+function dagPlan(dag,target,gate,exact,prior){
   const [base,offset]=target.split('@'),pc=Number(offset);
   const scene=base.endsWith('#scene'),script=base.replace(/#scene$/,'');
   const suffix=new Map(),plan=[];
@@ -97,7 +152,14 @@ function dagPlan(dag,target,gate,exact){
     const here=(scene||offset)&&(side||n.split('#')[0])===script;
     let hull=at?exact.slice():null;
     const keep=[];
-    for(const edge of dag.transitions[n]){
+    for(let edge of dag.transitions[n]){
+      if(prior){
+        if(dag.sideScripts[edge[0]]&&dag.overnight.maps.includes(n))continue;
+        if(edge[0]==='1st/day03_01a'){
+          edge=edge.slice();
+          edge[3]=edge[3].concat(prior.effects)
+        }
+      }
       const [to,,,ops,lines,mask]=edge;
       if(!(mask&(1<<gate)))continue;
       const after=suffix.get(to);
@@ -148,6 +210,36 @@ function dagMerge(slot,key,state,entry,choice){
   if(choice&&missing)add(choice[0],1<<choice[1],missing)
 }
 
+function dagPrior(dag,target,prm,flags){
+  if(!dag.overnight||prm[10]!==3||!/^1st\/(day03_|nig_)/.test(target)||
+    target.startsWith('1st/day03_RINNE1')||target==='1st/day03_01a'||target==='1st/day03_01a#scene'||
+    prm[24]==null||prm[25]==null||flags.length<=35)return null;
+  const visits=prm[24]+prm[25],inside=target.startsWith('1st/nig_')&&!target.includes('@');
+  if(inside&&visits===1&&target.endsWith('#scene'))return null;
+  const wanted=[visits?null:prm[11],visits>Number(inside)?null:prm[12],flags[27],flags[35]];
+  const rows=dag.overnight.rows.filter(([values])=>values.every((v,i)=>wanted[i]==null||v===wanted[i]));
+  if(!rows.length)return null;
+  return {rows,effects:dag.overnight.fields.map((i,j)=>['=',i,rows[0][0][j]])}
+}
+
+function dagProduct(maps,rows,count,hits){
+  const weight=rows.reduce((sum,[,k])=>sum+k,0);
+  for(const [n,bucket] of hits)if(!maps.includes(n)){
+    for(const [mask,k] of bucket)bucket.set(mask,k*weight)
+  }
+  maps.forEach((n,j)=>{
+    const sides=new Map(),story=hits.get(n)||new Map(),result=new Map();
+    for(const [,,groups] of rows)for(const [mask,k] of groups[j])
+      sides.set(mask,(sides.get(mask)||0)+k);
+    const missing=(m,total)=>{for(const v of m.values())total-=v;if(total)m.set(0,total)};
+    missing(sides,weight);missing(story,count);
+    for(const [x,a] of story)for(const [y,b] of sides)
+      if(x|y)result.set(x|y,(result.get(x|y)||0)+a*b);
+    hits.set(n,result)
+  });
+  return count*weight
+}
+
 function solveDag(dag,target,prm,flags){
   let gate=0;
   dag.gateFields.forEach((i,b)=>{if(flags[i])gate|=1<<b});
@@ -161,7 +253,8 @@ function solveDag(dag,target,prm,flags){
   const pending=new Map(),final=new Map();
   const initial=state=>({state,count:1,hits:new Map()});
   pending.set(dag.start,new Map([[0,initial(root)]]));
-  for(const {n,at,hull,keep} of dagPlan(dag,target,gate,exact)){
+  const prior=dagPrior(dag,target,prm,flags);
+  for(const {n,at,hull,keep} of dagPlan(dag,target,gate,exact,prior)){
     const states=pending.get(n);
     if(!states)continue;
     pending.delete(n);
@@ -183,6 +276,7 @@ function solveDag(dag,target,prm,flags){
         }
         if(!after)continue;
         const next=dagApply(state,ops);
+        if(to===n&&next.every((v,i)=>v===state[i]))continue;
         if(!dagMatches(next,after))continue;
         if(!pending.has(to))pending.set(to,new Map());
         const slot=pending.get(to),key=next.join(',');
@@ -191,7 +285,8 @@ function solveDag(dag,target,prm,flags){
       }
     }
   }
-  const {count,hits}=final.get(0)||{count:0,hits:[]};
+  let {count,hits}=final.get(0)||{count:0,hits:[]};
+  if(count&&prior)count=dagProduct(dag.overnight.maps,prior.rows,count,hits);
   const evidence=new Map(),ambiguity=new Map();
   for(const [id,counts] of hits){
     let union=0,common=-1,present=0;

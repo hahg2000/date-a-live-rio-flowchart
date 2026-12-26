@@ -5,6 +5,7 @@ import struct
 import sys
 import time
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -45,6 +46,7 @@ def _decode_saves(idx, sysflags):
 
 
 class TransitionDagTests(unittest.TestCase):
+    morning = [8, 2, 1, 1, 1, 1, 6]
     @classmethod
     def setUpClass(cls):
         cls.idx = LiveIndex()
@@ -59,9 +61,10 @@ class TransitionDagTests(unittest.TestCase):
         cls.build_seconds = time.perf_counter() - start
         cls.dag = json.loads(cls.json)
 
-    def run_vm(self, choices, gate=0):
+    def run_vm(self, choices, gate=0, history=0):
         system = self.system.copy()
         system[0], system[6] = gate >> 1, gate & 1
+        system[8] = history
         vm = ReplayEngine(self.idx.story.blocks, self.idx.nodes, self.idx.indices, system)
         m = vm.create_machine([dict(node_id=f"1st/start0{i}#0", option_index=0)
                                for i in (1, 2)])
@@ -245,6 +248,119 @@ class TransitionDagTests(unittest.TestCase):
                          ("1st/day02_KURUMI1#0", 29), ("1st/day02_mp2#0:6", 28),
                          ("1st/day02_mp2#0:5", 29)]:
             self.assertEqual(self.gates[key], [bit])
+
+    def test_day_three_switch_and_dormant_entry(self):
+        cases = [
+            ("01b", 0x262, 9, 0x253, "01c1"),
+            ("ORIGAMI0", 0x9F, 9, 0x90, "01c1"),
+            ("YOSHINO0", 0x9EF, 9, 0x9E0, "01c1"),
+            ("02", 0x3CA, 8, 0x393, "TOUKA3"),
+        ]
+        compiler = TD.Compiler(self.engine, self.dag["prmFields"], self.dag["flagFields"])
+        for name, pc, index, default, dest in cases:
+            s = "1st/day03_" + name
+            ref, keys, miss = self.engine.switch_table(s, pc)
+            self.assertEqual((ref, miss), (PRM | index, default))
+            self.assertEqual(self.engine.instruction(s, miss)[:2], (15, "1st/day03_" + dest))
+            symbolic = list(compiler.walk(s, pc))
+            for value in (0, 1, 2, 3, 4, 5, 6):
+                m = self.engine.create_machine()
+                m.script, m.pc = s, pc
+                m.state["prm"][index] = value
+                m._step_simple(*self.engine.instruction(s, pc))
+                self.assertEqual(m.pc, keys.get(value, miss))
+                state = [0] * self.dag["width"]
+                state[compiler.pos[ref]] = value
+                self.assertEqual([to for _, end, to, guard, *_ in symbolic
+                                  if all(TD._value(t, state) for t in guard)],
+                                 [self.engine.instruction(s, m.pc)[1]])
+        self.assertEqual(self.dag["transitions"]["1st/day03_ORIGAMI0"], [])
+        self.assertEqual(self.gates["1st/day03_RINNE1#0"], [28])
+        self.assertEqual(self.gates["1st/day03_KURUMI3#0"], [29])
+        for name in ("day03_01b", "day03_YOSHINO0", "day03_01c2"):
+            self.assertNotIn(f"1st/{name}#0", self.gates)
+
+    def test_unsupported_instruction_disables_partial_inference(self):
+        script = "1st/day03_ORIGAMI1"
+        code = self.engine.script_data(script)["by_pc"]
+        pc = 0x41
+        with patch.dict(code, {pc: (0x0D, "", code[pc][2])}):
+            table = TD.build_transition_dag(self.engine, self.idx.nodes)
+        self.assertEqual(table["order"], [])
+        self.assertEqual(table["transitions"], {})
+        self.assertEqual(table["unsupported"][0]["script"], script)
+        self.assertEqual(table["unsupported"][0]["pc"], hex(pc))
+        self.assertIn("0xd", table["unsupported"][0]["reason"])
+
+    def test_day_three_investigation_repeats_and_overwrite(self):
+        node = "1st/day03_YOSHINO0#0"
+        for actions, orders in [([], 1), ([0], 1), ([0, 0, 2], 2), ([0, 0, 2, 0, 1], 6)]:
+            m = self.run_vm(self.morning + [0] + actions, 3)
+            res = self.solve(m)
+            self.assertEqual(res["paths"], orders)
+            self.assertEqual({int(k[-1]) for k in res["evidence"] if k.startswith(node)}, set(actions))
+        # During an idempotent repeat the response line still proves A.
+        m = self.run_vm(self.morning + [0, 0], 3)
+        res = TD.solve_dag(self.dag, "1st/day03_YOSHINO0@0x356", m.state["prm"], m.state["flags_8100"])
+        self.assertEqual(res["paths"], 1)
+        self.assertIn(node + ":0", res["evidence"])
+
+    def test_day_three_lunch_history_is_not_an_answer(self):
+        node = "1st/day03_01c2#0"
+        for history, answer in [(0, 2), (1, 0), (1, 2)]:
+            m = self.run_vm(self.morning + [1, answer], 3, history)
+            res = self.solve(m)
+            if history and answer == 2:
+                self.assertEqual(res["paths"], 1)
+                self.assertIn(node + ":2", res["evidence"])
+                self.assertEqual(m.state["flags_8100"][34], 1)
+            else:
+                self.assertEqual(res["ambiguity"][node], dict(paths=2, options=2, visited=2))
+                self.assertFalse(any(k.startswith(node) for k in res["evidence"]))
+        self.assertEqual(TD.build_transition_dag(self.engine, self.idx.nodes,
+                                                system_flags=[0]*8 + [1])["transitions"],
+                         TD.build_transition_dag(self.engine, self.idx.nodes)["transitions"])
+
+    def test_day_three_two_menus_and_bypass(self):
+        for name, prefix in [("ORIGAMI1", [3]), ("TOUKA2", [3, 0, 1, 2])]:
+            s = "1st/day03_" + name
+            before = self.morning + [1, 2] + prefix
+            for j in (0, 1):
+                m = self.run_vm(before + [0]*j, 3, 1)
+                result = self.solve(m)
+                self.assertEqual(result["stage"], s + "#" + str(j))
+                self.assertEqual(s + "#0:0" in result["evidence"], bool(j))
+                self.assertFalse(any(k.startswith(s + "#1:") for k in result["evidence"]))
+            a = self.run_vm(before, 3, 1)
+            bypass = self.dag["transitions"][s+"#0"][-1][4][0][0]
+            self.assertGreater(bypass, self.dag["menuOffsets"][s+"#1"])
+            result = TD.solve_dag(self.dag, s+"@"+str(bypass), a.state["prm"], a.state["flags_8100"])
+            self.assertIn(s + "#0:1", result["evidence"])
+            self.assertFalse(any(k.startswith(s + "#1:") for k in result["evidence"]))
+
+    def test_day_three_standalone_endings(self):
+        for before, option, script in [(self.morning+[1], 1, "01c2r"), ([8, 2, 1, 1, 9, 6], 0, "RINNE1")]:
+            m = self.run_vm(before, 3)
+            node = m.frontier["node_id"]
+            end = m.branch(dict(node_id=node, option_index=option))
+            with self.assertRaises(ReplayError) as ctx:
+                end.run()
+            self.assertEqual(ctx.exception.code, "ending_reached")
+            self.assertEqual(end.script, "1st/day03_" + script)
+            self.assertEqual(end.pc, self.dag["endings"][end.script])
+            res = TD.solve_dag(self.dag, f"{end.script}@{end.pc}", end.state["prm"], end.state["flags_8100"])
+            self.assertIn(f"{node}:{option}", res["evidence"])
+            self.assertFalse(any("_mp" in k and "day03" in k for k in res["evidence"]))
+
+    def test_day_three_overnight_factor_matches_unfactored_dp(self):
+        for prefix, tail in [(self.morning, [4, 5, 6, 3, 0, 1, 7, 2, 0]),
+                             ([4, *self.morning[:4], 8, *self.morning[4:]], [9, 6, 7]),
+                             (self.morning, [3, 0, 1, 5, 7])]:
+            m = self.run_vm(prefix + [1, 2] + tail, 3, 1)
+            fast = self.solve(m)
+            self.assertGreater(fast["paths"], 0)
+            with patch.object(TD, "_prior", return_value=None):
+                self.assertEqual(fast, self.solve(m))
 
 
 if __name__ == "__main__":

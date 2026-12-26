@@ -16,6 +16,7 @@ from stsc import U32, instructions, parse_if
 from conditions import ScriptConditions
 
 PREVIEW_SCRIPT = Path("app/saves.js")
+MATCH_REPORT = Path("output/存档匹配核对表.csv")
 
 CHEER = "1st/day02_01a"
 AFTER_CHEER = "1st/day02_01b"
@@ -320,7 +321,9 @@ def publish(folder, records):
     script_path = folder / PREVIEW_SCRIPT
     script_path.parent.mkdir(exist_ok=True)
     write_atomic(script_path, ("window.SAVES_DATA = " + encoded + ";\n").encode("utf-8"))
-    write_atomic(folder / "存档匹配核对表.csv", rows.getvalue().encode("utf-8-sig"))
+    report = folder / MATCH_REPORT
+    report.parent.mkdir(exist_ok=True)
+    write_atomic(report, rows.getvalue().encode("utf-8-sig"))
 
 
 class PreviewFeed:

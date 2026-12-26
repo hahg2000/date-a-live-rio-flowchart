@@ -1,4 +1,4 @@
-"""Optional loopback companion. Only user-selected ordinary saves are archived."""
+"""Standalone loopback template library. Capture only after explicit opt-in."""
 from contextlib import closing
 from dataclasses import dataclass
 import ctypes
@@ -11,11 +11,13 @@ from pathlib import Path
 import secrets
 import sqlite3
 import tempfile
-from threading import Lock, Timer
+from threading import Lock, Timer, Event, Thread
 import time
 
-from build_guide import ROOT, SAVES, prepare_guide
-from save_metadata import HEADER, SIZE, SLOT, parse_header
+from build_guide import ROOT, SAVES, WEB_DIR
+from save_metadata import SIZE, SLOT, parse_header
+from template_catalog import TemplateCatalog
+from template_store import default_vault_path
 from window_switch import WindowSwitch, open_guide
 
 PORT = 17846
@@ -90,11 +92,16 @@ class Save:
 
 
 class Vault:
-    def __init__(self, directory, database, node_ids, running=game_open):
+    def __init__(self, directory, database, node_ids, running=game_open, *, catalog=None):
         self.directory = Path(directory).resolve(strict=True)
         self.database = Path(database)
         self.nodes = set(node_ids)
         self.running = running
+        self.catalog = catalog
+        self.capture = None
+        self.capture_target = None
+        self.capture_note = ""
+        self.capture_log = []
         self.lock = Lock()
         self.database.parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
@@ -127,44 +134,192 @@ class Vault:
         check_content(name, content)
         return Save(path, before.st_mtime_ns, content)
 
-    def status(self):
-        slots, skipped = [], []
+    def scan(self):
+        saves, skipped = [], []
         for path in sorted(self.directory.glob("Game_*.dat")):
             if not SLOT.fullmatch(path.name):
                 continue
             try:
-                slots.append(self.read(path.name).info())
+                saves.append(self.read(path.name))
             except (OSError, SaveError):
                 skipped.append(path.name)
-        with closing(self.connect()) as db:
-            copies = []
-            for row in db.execute("""SELECT id AS copyId, node AS id, name,
-                modified / 1000000 AS time, digest, note, kind, created, trial != '' AS hasTrial,
-                substr(content, 1, ?) AS header, length(content) AS size
-                FROM copies ORDER BY copies.id DESC""", (HEADER.size,)):
-                item = dict(row)
-                meta = parse_header(item["name"], item.pop("header"), item.pop("size"))
-                copies.append({**item, **(meta or {})})
-        return dict(slots=slots, copies=copies, skipped=skipped, running=self.running())
+        return saves, skipped
 
-    def put(self, node, save, note, kind, trial=None):
-        if not isinstance(node, str) or node not in self.nodes:
-            raise SaveError("请在流程图中选择一个有效节点。")
+    def identify(self, save):
+        return self.catalog.identify(save.path.name, save.content) if self.catalog else {}
+
+    def status(self):
+        saves, skipped = self.scan()
+        slots = [{**s.info(), **self.identify(s)} for s in saves]
+        copies = []
+        with closing(self.connect()) as db:
+            for row in db.execute("""SELECT id AS copyId, node AS id, name,
+                    modified / 1000000 AS time, digest, note, kind, created,
+                    trial != '' AS hasTrial, content FROM copies ORDER BY copies.id DESC"""):
+                item = dict(row)
+                raw = item.pop("content")
+                meta = (parse_header(item["name"], raw, len(raw))
+                        if isinstance(raw, bytes) and isinstance(item["name"], str) else None)
+                intact = bool(meta and hashlib.sha256(raw).hexdigest() == item["digest"])
+                item.update(meta or {}, intact=intact, valid=False)
+                if intact and self.catalog and item["kind"] != "rollback":
+                    hit = self.catalog.identify(item["name"], raw)
+                    item.update(hit, valid=item["kind"] == "node" and
+                                item["id"] in hit["candidates"])
+                elif not intact:
+                    item["method"] = "副本格式或校验值异常"
+                copies.append(item)
+        if self.catalog:
+            copies.extend(self.catalog.checkpoints())
+        return dict(slots=slots, copies=copies, skipped=skipped, running=self.running(),
+                    capturing=self.capture is not None, captureTarget=self.capture_target,
+                    events=list(self.capture_log))
+
+    def put(self, node, save, note, kind, trial=None, *, db=None):
+        if db is None:
+            with closing(self.connect()) as conn, conn:
+                return self.put(node, save, note, kind, trial, db=conn)
+        if not isinstance(node, str) or (node not in self.nodes and kind not in ("pending", "rollback")):
+            raise SaveError("请选择一个有效节点。")
         if not isinstance(note, str) or len(note)>100:
             raise SaveError("存档备注过长。")
-        with closing(self.connect()) as db, db:
-            db.execute("""INSERT INTO copies (node,name,modified,digest,content,note,kind,created,trial)
-                VALUES (?,?,?,?,?,?,?,?,?)""", (node, save.path.name, save.modified, save.digest,
-                save.content, note, kind, time.time_ns() // 1_000_000, json.dumps(trial) if trial else ""))
+        if kind != "rollback" and db.execute(
+                "SELECT 1 FROM copies WHERE node=? AND kind=? AND digest=? AND content=?",
+                (node, kind, save.digest, save.content)).fetchone():
+            return False
+        db.execute("""INSERT INTO copies (node,name,modified,digest,content,note,kind,created,trial)
+            VALUES (?,?,?,?,?,?,?,?,?)""", (node, save.path.name, save.modified, save.digest,
+            save.content, note, kind, time.time_ns() // 1_000_000, json.dumps(trial) if trial else ""))
+        return True
+
+    def checked_source(self, req, *, batch=False):
+        if not isinstance(req, dict):
+            raise SaveError("无效存档来源。")
+        if "copyId" in req:
+            if batch or type(req["copyId"]) is not int:
+                raise SaveError("无效副本来源。")
+            with closing(self.connect()) as db:
+                row = db.execute("SELECT * FROM copies WHERE id=? AND kind IN ('pending','node')",
+                                 (req["copyId"],)).fetchone()
+            if not row:
+                raise SaveError("找不到待核对的副本。")
+            check_content(row["name"], row["content"])
+            save = Save(self.directory / row["name"], row["modified"], row["content"])
+            if save.digest != row["digest"] or save.digest != req.get("digest"):
+                raise SaveError("副本已变化或校验失败。")
+        else:
+            save = self.read(req.get("name"))
+            if save.version != req.get("version"):
+                raise SaveError("存档已变化，请核对时间后重新选择。")
+        if self.catalog:
+            hit = self.identify(save)
+            if req.get("id") not in hit["candidates"]:
+                raise SaveError("剧本或节点不匹配，请核对存档预览。")
+            if req["id"] != hit["target"] and (batch or req.get("confirm") is not True):
+                raise SaveError("无法唯一定位，请先核对选项和台词。")
+            if batch and (save.path.name == "Game_016.dat" or
+                          self.catalog.nodes[req["id"]]["kind"] == "scene"):
+                raise SaveError("批量归档仅支持普通槽的菜单和地图。")
+        return save
 
     def archive(self, req):
-        save = self.read(req.get("name"))
-        if save.version != req.get("version"):
-            raise SaveError("存档已变化，请核对时间后重新选择。")
-        self.put(req.get("id"), save, req.get("note", ""), "node", req.get("trial"))
-        return "已在本机保存独立副本，原槽之后可以继续使用。"
+        save = self.checked_source(req)
+        if not self.put(req.get("id"), save, req.get("note", ""), "node", req.get("trial")):
+            return "该节点已有相同内容，已跳过重复副本。"
+        return "已归档到本机模板库，原槽内容保持不变。"
+
+    def batch(self, req):
+        items = req.get("items")
+        if not isinstance(items, list) or not items or not self.catalog:
+            raise SaveError("请选择要归档的存档。")
+        with closing(self.connect()) as db, db:
+            count = 0
+            for item in items:
+                save = self.checked_source(item, batch=True)
+                count += self.put(item["id"], save, "", "node", db=db)
+        return f"已归档 {count} 份模板，跳过 {len(items)-count} 份重复副本。"
+
+    def set_capture(self, enabled, target=None, note=""):
+        if type(enabled) is not bool or not self.catalog:
+            raise SaveError("无法切换捕获状态。")
+        if not enabled:
+            self.capture = None
+            self.capture_target = None
+            self.capture_note = ""
+            return "已停止捕获。"
+        if target is not None and (not isinstance(target, str) or target not in self.nodes):
+            raise SaveError("请选择要捕获的节点。")
+        if not isinstance(note, str) or len(note) > 100:
+            raise SaveError("模板备注过长。")
+        if self.capture is not None:
+            raise SaveError("已有捕获任务，请先停止捕获。")
+        saves, skipped = self.scan()
+        if any(name != "Game_016.dat" for name in skipped):
+            raise SaveError("部分存档仍在写入或无法读取，请稍后开启。")
+        self.capture = {s.path.name: (s.digest, None) for s in saves}
+        self.capture_target = target
+        self.capture_note = note
+        self.capture_log = []
+        if target:
+            return "等待下一次普通存档，跳过中转槽 #017。"
+        return "已开始捕获新存档，跳过中转槽 #017。"
+
+    def capture_tick(self):
+        # Two identical reads on separate ticks. The worker runs even while
+        # the game is in front and the browser throttles background tabs.
+        with self.lock:
+            if self.capture is None:
+                return
+            saves, skipped = self.scan()
+            if self.capture_target and sum(s.path.name != "Game_016.dat" and
+                    self.capture.get(s.path.name, (None, None))[0] != s.digest for s in saves) > 1:
+                self.set_capture(False)
+                self.capture_log.insert(0, dict(result="多个槽位同时变化，请在批量扫描中核对。"))
+                return
+            for name in skipped:
+                self.capture[name] = (self.capture.get(name, (None, None))[0], None)
+            for save in saves:
+                name = save.path.name
+                if name == "Game_016.dat":
+                    continue
+                old, pending = self.capture.get(name, (None, None))
+                if save.digest == old:
+                    self.capture[name] = (old, None)
+                    continue
+                if save.version != pending:
+                    self.capture[name] = (old, save.version)
+                    continue
+                hit = self.identify(save)
+                target = hit["target"]
+                if self.capture_target and self.capture_target != target:
+                    target = None
+                if not hit["script"]:
+                    result = hit["method"]
+                else:
+                    added = self.put(target or "", save, self.capture_note,
+                                     "node" if target else "pending")
+                    result = ("已归档" if target else "待核对") if added else "已有相同副本"
+                self.capture[name] = (save.digest, None)
+                self.capture_log.insert(0, dict(slot=save.info()["slotNumber"], id=target,
+                                                script=hit["script"], result=result))
+                del self.capture_log[20:]
+                if self.capture_target:
+                    self.set_capture(False)
+                    return
+
+    def monitor(self, stop):
+        while not stop.wait(0.7):
+            try:
+                self.capture_tick()
+            except (OSError, sqlite3.Error, SaveError, ValueError) as exc:
+                with self.lock:
+                    self.set_capture(False)
+                    self.capture_log.insert(0, dict(result="捕获已暂停，请检查模板库并重新开启。"))
+                print("捕获暂停", exc)
 
     def restore(self, req):
+        if self.capture is not None:
+            raise SaveError("请先停止连续捕获。")
         if self.running() is not False:
             raise SaveError("游戏正在运行或状态未知。请完全退出游戏，等 Steam 同步结束再恢复。")
         if type(req.get("copyId")) is not int or req.get("confirm") is not True:
@@ -219,6 +374,10 @@ class Vault:
                 return dict(trial=json.loads(row["trial"]))
             if action == "archive":
                 message = self.archive(req)
+            elif action == "batch":
+                message = self.batch(req)
+            elif action == "capture":
+                message = self.set_capture(req.get("enabled"), req.get("id"), req.get("note", ""))
             elif action == "restore":
                 message = self.restore(req)
             else:
@@ -226,7 +385,16 @@ class Vault:
             return dict(self.status(), message=message)
 
 
-def make_server(vault, page, port=PORT, switcher=None, feed=None):
+def assistant_page(catalog):
+    page = (WEB_DIR / "assistant.html").read_text(encoding="utf-8")
+    for name in ("assistant.css", "assistant.js"):
+        page = page.replace(f"/*{name}*/", (WEB_DIR / name).read_text(encoding="utf-8"))
+    nodes = json.dumps(list(catalog.nodes.values()), ensure_ascii=False,
+                       separators=(",", ":")).replace("<", r"\u003c")
+    return page.replace("/*nodes*/[]", nodes)
+
+
+def make_server(vault, page, port=PORT, switcher=None):
     token = secrets.token_hex(24)
     html = page.replace("/*local-session*/null", json.dumps(token)).encode()
 
@@ -257,13 +425,10 @@ def make_server(vault, page, port=PORT, switcher=None, feed=None):
                 return self.send(403, b"{}")
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length < 16384:
+                if not 0 < length < 262144:
                     return self.send(400, b"{}")
                 req = json.loads(self.rfile.read(length))
-                if isinstance(req, dict) and req.get("action") == "previews":
-                    result = feed.refresh() if feed else {"records": []}
-                else:
-                    result = vault.perform(req)
+                result = vault.perform(req)
                 if "slots" in result:
                     result["hotkey"] = switcher.status if switcher else "off"
             except SaveError as exc:
@@ -278,20 +443,25 @@ def make_server(vault, page, port=PORT, switcher=None, feed=None):
 
 
 def main():
-    page, nodes, _, feed = prepare_guide(assistant=True)
-    feed.refresh()
-    vault = Vault(SAVES, ROOT/"存档副本"/"节点存档.sqlite3", [n["id"] for n in nodes])
+    catalog = TemplateCatalog()
+    page = assistant_page(catalog)
+    vault = Vault(SAVES, default_vault_path(ROOT), catalog.nodes, catalog=catalog)
     url = f"http://127.0.0.1:{PORT}/"
     switcher = WindowSwitch(url)
-    with make_server(vault, page, switcher=switcher, feed=feed) as server:
+    with make_server(vault, page, switcher=switcher) as server:
         print("存档助手只在本机运行。保持此窗口打开，结束时关闭它。")
-        print("游戏打开后按 F10 在游戏和流程图之间切换。切换窗口不会存档或读档。")
+        print("按 F10 在游戏和模板管理页之间切换。关闭此窗口会停止连续捕获。")
         print("若浏览器未打开，请访问", url)
         switcher.start()
+        stop = Event()
+        worker = Thread(target=vault.monitor, args=(stop,), daemon=True)
+        worker.start()
         try:
             Timer(0.3, open_guide, args=[url]).start()
             server.serve_forever()
         finally:
+            stop.set()
+            worker.join()
             switcher.stop()
 
 

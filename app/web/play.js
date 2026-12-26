@@ -1,4 +1,4 @@
-// Shared rendering for the guide, the isolated trial and the local assistant.
+// Shared rendering for the guide and the isolated trial.
 const lastStops=['校门口 → 车站前','神社 → 住宅街','楼梯平台 → 校门口','教室 → 教室','走廊 → 走廊'];
 const map4a=firstMap(4,1),map4b=firstMap(4,2),map5=firstMap(5,2);
 const brokenRouteNote='非入线事件：选择后无法进入个人线，将触发共通坏结局（Memory 159）';
@@ -158,8 +158,21 @@ function derivedRouteFocus(evidence){
     outgoing.get(edge.a).push(edge)
   }
   const hasNode=(item,id)=>!!id&&nodesOf(item).has(id);
+  const terminal=p=>choices.get(p)?.some(c=>independentEnding(c.id,c.opt));
+  const reached=p=>[...nodesOf(p)].some(id=>confirmed.has(id)||activeSave()?.nodeId===id);
   const matches=(edge,c)=>{
     const {id,opt,n,v}=c,b=edge.b;
+    if(independentEnding(id,opt))return 0;
+    if(edge.a.inline&&id.startsWith('1st/day03_')){
+      if(b.answer?.[0]===id)return b.answer[1]===opt?2:0;
+      if(id===id1('day03_01b')){
+        if(hasNode(b,id1('day03_YOSHINO0')))return opt===0?2:0;
+        return opt!==0&&reached(b)?1:0
+      }
+      if(data.transitionDag.repeats.includes(id))return reached(b)?1:0;
+      if(!n.map&&!v.to&&b.kind.includes('ghost'))return 1;
+      if(hasNode(b,id1('day03_KURUMI3'))&&!reached(b))return 0
+    }
     if(v.to&&hasNode(b,v.to))return 2;
     if(n.map&&v.actor&&b.who===v.actor&&(b.placeMaps||[]).includes(id))return 2;
     if(Array.isArray(v.next)&&v.next.some(to=>hasNode(b,to)))return 1;
@@ -169,7 +182,7 @@ function derivedRouteFocus(evidence){
   const edges=new Set(),cards=new Set(),selected=new Set();
   for(const [p,list] of choices){
     const outs=outgoing.get(p)||[];
-    if(!outs.length)continue;
+    if(!outs.length||terminal(p))continue;
     const hit=new Set();
     for(const edge of outs){
       let kind=0;
@@ -189,7 +202,8 @@ function derivedRouteFocus(evidence){
     // Reaching a menu proves its incoming edge only. Stop at the save
     // until its own answer is established by the script/line and state.
     const here=activeSave()?.nodeId;
-    if(here&&hasNode(p,here)&&!confirmed.has(here))continue;
+    if(terminal(p)||here&&hasNode(p,here)&&!confirmed.has(here))continue;
+    if([...nodesOf(p)].some(id=>data.transitionDag.repeats.includes(id))&&!outs.some(e=>reached(e.b)))continue;
     if(outs.length===1)edges.add(outs[0])
   }
   for(const p of selected)cards.delete(p);
@@ -232,8 +246,8 @@ function paintMarks(evidence,row=activeSave()){
       const reason=proof?label+' · '+proof:history?.why;
       const ambiguityText=!proof&&ambiguity
         ? (ambiguity.options>1
-          ? '6/26–6/27 推导 · 该节点存在 '+ambiguity.options+' 种可选分支（共 '+ambiguity.paths+' 种可行组合），未唯一反推'
-          : '6/26–6/27 推导 · 仅 '+ambiguity.visited+'/'+ambiguity.paths+' 种可行组合经过此节点，未唯一反推')
+          ? '6/26–6/28 推导 · 该节点存在 '+ambiguity.options+' 种可选分支（共 '+ambiguity.paths+' 种可行组合），未唯一反推'
+          : '6/26–6/28 推导 · 仅 '+ambiguity.visited+'/'+ambiguity.paths+' 种可行组合经过此节点，未唯一反推')
         : '';
       const notes=[reason,lockReason,ambiguityText,b.dataset.note].filter(Boolean).join('\n');
       const name=hidden?b.dataset.unknown:titleOnly?displayText(n.items[option].text):directoryName(n)+' · '+b.dataset.label;

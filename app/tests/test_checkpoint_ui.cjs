@@ -160,14 +160,17 @@ async function main(){
 
     // A map checkpoint must match only its exact map node card, never the
     // map-direct place result cards (物理准备室/楼梯平台 etc.).
-    await page.evaluate(()=>{
-      const mapId='1st/day02_mp1#0';
-      const cp={id:'cp_map',file:'cp_map.dat',target_id:mapId,node_id:mapId,
+    // Update the mock endpoint too, so a concurrent poll cannot restore
+    // the previous two-entry response during the map assertions.
+    const mapId='1st/day02_mp1#0';
+    const cp={id:'cp_map',file:'cp_map.dat',target_id:mapId,node_id:mapId,
         work:'1st',type:'map',source:'archive',script:'1st/day02_01b',
         saved_at:'2026-12-23 20:41:50',captured_at:'2026-12-23T20:41:50+08:00',
         preview:'日期：６月２７日　周二',prm:{2:3,3:0,4:0,5:0,6:0,7:0},flags_8100:[]};
-      applyCheckpointData({ok:true,ready:true,count:1,checkpoints:[cp],error:null});
-    });
+    status={...status,count:1,checkpoints:[cp]};
+    await page.waitForFunction(()=>!checkpointState.loading);
+    await page.evaluate(()=>refreshCheckpoints(true));
+    await page.waitForFunction(()=>checkpointState.items[0]?.id==='cp_map');
     assert.equal(await page.locator('.cp-badge').count(),1);
     assert.equal(await page.locator('.in-head .cp-badge').count(),1);
     assert.equal((await page.innerText('.in-head .cp-badge')).trim(),'◷ 1');
@@ -185,9 +188,42 @@ async function main(){
     await page.waitForSelector('#trialPanel');
     assert.equal(await page.locator('.cp-badge').count(),0);
     assert.equal(await page.locator('#openSynthesize').isVisible(),true);
-    assert.equal(await page.locator('#openPatch').isVisible(),false);
-    await page.click('#patchAdvanced summary');
+    assert.equal(await page.locator('#undo,#patchAdvanced').count(),0);
     assert.equal(await page.locator('#openPatch').isVisible(),true);
+    assert.equal(posts.some(([path])=>path==='/checkpoint/synthesize'),false);
+    // A newly archived copy can be discovered without leaving the preview.
+    const target='1st/day02_01a#0';
+    let supplied=false;
+    await page.route('http://127.0.0.1:8765/checkpoint/synthesize',async route=>{
+      const req=route.request();
+      const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'POST, OPTIONS',
+        'Access-Control-Allow-Headers':'Content-Type'};
+      if(req.method()==='OPTIONS')return route.fulfill({status:204,headers});
+      posts.push(['/checkpoint/synthesize',req.postDataJSON()]);
+      const location={target_node_id:target,target_node_label:'6/27 · 加油对象'};
+      if(!supplied)return route.fulfill({status:404,headers,json:{...location,ok:false,
+        code:'template_missing',error:'缺少真实模板档',available_templates:[]}});
+      return route.fulfill({headers,json:{...location,ok:true,base:{id:'start01'},
+        template:{id:'copy:7',source:'save_assistant',source_slot:6,script:'1st/day02_01a',target_id:target},
+        decisions:[],changes:[],backup_available:true}})
+    });
+    await page.click('#openSynthesize');
+    await page.waitForSelector('.synth-template-help');
+    assert.match(await page.innerText('#synthBody'),/1st\/day02_01a#0/);
+    assert.match(await page.innerText('#synthBody'),/保存为节点模板/);
+    assert(await page.isDisabled('#synthApply'));
+    supplied=true;
+    await page.getByRole('button',{name:'重新检查模板'}).click();
+    await page.waitForSelector('.synth-meta');
+    assert.match(await page.innerText('.synth-meta'),/空白存档/);
+    assert.match(await page.innerText('.synth-meta'),/存档助手节点副本/);
+    assert(await page.isEnabled('#synthApply'));
+    assert(await page.isEnabled('#synthUndo'));
+    const previews=posts.filter(([path])=>path==='/checkpoint/synthesize').map(([,body])=>body);
+    assert.equal(previews.length,2);
+    assert.equal(previews[0].dry_run,true);
+    assert.deepEqual(previews[0],previews[1]);
+    await page.keyboard.press('Escape');
     const patchCallsBefore=posts.length;
     await page.click('#openPatch');
     await page.waitForSelector('#patchDialog[open]');

@@ -20,9 +20,9 @@ write + readback check.
 
 Examples:
   # Preview only (default; writes nothing):
-  python -B -X utf8 patch_slot17.py --template "1st/day02_01a#0" --set-prm 3=2
+  python -B -X utf8 app/patch_slot17.py --template "1st/day02_01a#0" --set-prm 3=2
   # Apply after preview:
-  python -B -X utf8 patch_slot17.py --template "1st/day02_01a#0" --set-prm 3=2 --write
+  python -B -X utf8 app/patch_slot17.py --template "1st/day02_01a#0" --set-prm 3=2 --write
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ import struct
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_DIR = ROOT / "checkpoints"
 CHECKPOINT_INDEX = ROOT / "checkpoints.json"
 PATCH_BACKUP_NAME = "_last_before_patch.dat"

@@ -2,7 +2,7 @@
 // above or below it remains editable.
 const trialKey='dal-trial-v1';
 const firstSlots=[1,2,3].flatMap(d=>[firstMap(d,1),firstMap(d,2)]);
-const answers=new Map(),sidePicks=new Set(),traces=[[],[],[],[]];
+const answers=new Map(),sidePicks=new Set();
 let round=0,lastAction='';
 const origin=new Map(),nestedMenu=new Map(),phase=new Map();
 for(const n of nodes){
@@ -66,14 +66,9 @@ window.addEventListener('storage',e=>{
   if(e.key!==trialKey)return;
   answers.clear();sidePicks.clear();round=0;
   for(const g of [1,2,3])setBase(g,null);
-  for(const stack of traces)stack.length=0;
   loadRun();
   if(view==='trial'){renderList();decorate()}
 });
-function remember(){
-  const stack=traces[selected().game];
-  stack.push(runSnapshot());if(stack.length>120)stack.shift()
-}
 function rewind(g,at){
   for(const id of answers.keys())if(lookup.get(id).game===g&&phase.get(id)>=at)answers.delete(id)
 }
@@ -83,7 +78,6 @@ function changeTrial(id,i){
   const g=n.game;
   const problem=answers.get(id)===i?'':invalidChoice(id,i);
   if(problem){notify(problem);return}
-  remember();
   const same=answers.get(id)===i;
   // Parent map and nested menu are inferred only for a unique event.
   const parents=[];
@@ -109,25 +103,16 @@ function changeTrial(id,i){
   saveRun();renderList();decorate();
 }
 $('explain').onclick=()=>$('pointsHelp').showModal();
-$('undo').onclick=()=>{
-  const g=selected().game,prev=traces[g].pop();
-  if(!prev)return;
-  const old=trialBases[g];
-  restoreTrial(g,prev,{allowEmpty:true});
-  lastAction='已撤回';
-  if(JSON.stringify(old)!==JSON.stringify(trialBases[g]))jumpOnAtlas(trialBases[g]?.nodeId||byGame(g)[0].id);
-  else {renderList();decorate()}
-};
 $('restart').onclick=()=>{
   const g=selected().game;
-  remember();clearTrial(g);
+  clearTrial(g);
   saveRun();
-  if(trialBases[g])jumpOnAtlas(trialBases[g].nodeId);else decorate();
-  notify(trialBases[g]?'已回到基线，保留该档初始分数。':'已清空本轮选择，可点“撤回”恢复。')
+  if(trialBases[g])jumpOnAtlas(trialBases[g].nodeId);else {renderList();decorate()}
+  notify(trialBases[g]?'已复原到基线，保留该档初始分数。':'已清空本轮选择。')
 };
 $('round').onchange=e=>{
   if(trialBases[1])return;
-  remember();round=Number(e.target.value);clearTrial(1);
+  round=Number(e.target.value);clearTrial(1);
   lastAction='已切换周目，请重新点选';saveRun();decorate()
 };
 
@@ -266,7 +251,7 @@ function firstState(){
   if(complete===6)text='已记录前六次约会。分数相同或不足时，候选人以游戏为准。';
   if(d4[0]||d4[1]){
     const viable=firstCast.filter(a=>!blocked[a]);
-    text=viable.length?'6/29 仍可能进入：'+viable.join('、')+'。6/30 还要选对应约会。':'6/29 两次约会没有接上常规个人线。可撤回改选。'
+    text=viable.length?'6/29 仍可能进入：'+viable.join('、')+'。6/30 还要选对应约会。':'6/29 两次约会没有接上常规个人线。可改选约会地点。'
   }
   if(answers.has(id1('day04_03')))text='同行决定当天剧情，6/30 还要满足约会条件。';
   if(d5){
@@ -277,8 +262,8 @@ function firstState(){
   }
   if(arrived)text=arrived+'线 · '+stops[arrived]+'（须已进入该线）';
   if(round===2&&answers.get(id1('day06_RINNE1b'))===1)text='凛祢线 · 真结局（须已进入该线）';
-  if(end)text=end.text+'。可撤回或改选。';
-  if(unresolved)text+=' 有 '+unresolved+' 项历史改选未被该档推导，无法替换旧分而仍保留原档分数；精确试算请切回「基线：初始状态」。';
+  if(end)text=end.text+'。可改选其他答案。';
+  if(unresolved)text+=' 有 '+unresolved+' 项历史选择无法从该档确认，仍保留原档分数。精确试算请切回「空白存档」。';
   return {blocked,ranked,end,stops,text,points,complete,unresolved}
 }
 const endingMenus=secondCast.map((_,i)=>nodes.filter(n=>n.endingThreshold&&n.id.startsWith('2nd/60'+(i+1)+'_')));
@@ -394,7 +379,6 @@ function pickTrial(n,i){
   if(view!=='trial'||beforeBase(n.id))return;
   if(!n.items[i].side){changeTrial(n.id,i);return}
   const k=n.id+':'+i;
-  remember();
   if(sidePicks.has(k))sidePicks.delete(k);else sidePicks.add(k);
   current=n.id;saveRun();renderList();decorate()
 }
@@ -457,8 +441,7 @@ function paintTrial(){
   paintBase(g);
   $('round').hidden=g!==1;$('round').value=String(round);
   $('round').disabled=!!base;
-  $('round').title=base?'周目按基点的槽内旗标确定':'切换周目将清空本轮选择，可撤回';
-  $('undo').disabled=!traces[g].length;
+  $('round').title=base?'周目按基点的槽内旗标确定':'切换周目将清空本轮选择';
   $('possible').replaceChildren();
   const names=g===1?firstCast.concat('凛祢'):g===2?secondCast.concat('或守'):[];
   for(const name of names){
@@ -479,12 +462,12 @@ function paintTrial(){
   }
   const count=[...answers.keys()].filter(id=>lookup.get(id).game===g).length+[...sidePicks].filter(k=>sideGame(k)===g).length;
   $('restart').disabled=count===0;
-  $('restart').textContent=base?'回到基线':'清空本轮';
+  $('restart').textContent=base?'复原到基线':'清空本轮';
   const target=$('actor').value;
   const problem=target&&run.blocked?.[target];
   $('feedback').textContent=(g===3?'':'约会 '+run.complete+' / '+(g===1?'6':'4')+'　')+'本轮 '+count+' 项';
   $('runtext').textContent=(lastAction?lastAction+'　':'')+(problem?target+'线排除 · '+problem:run.text);
-  $('runtext').title='本轮推演 · 已记录 '+count+' 项。改选已记录的答案会撤回其后的选择。';
+  $('runtext').title='本轮推演 · 已记录 '+count+' 项。改选会清除该分歧之后的选择。';
   lastAction='';
   for(const p of plan.items){
     const why=blockedReason(p,run);p.blocked=!!why;
@@ -508,22 +491,21 @@ function paintTrial(){
       b.classList.toggle('conflict',!!msg);
       const inferredNote=known?b.title.split('\n')[0]:'';
       b.title=msg?[msg,b.dataset.note].filter(Boolean).join('\n')
-        :[inferredNote,b.dataset.note,(b.dataset.score||'')+(v.side?'本轮支线，不消耗约会':picked?'再次点击撤回到这里':'选入本轮推演。改选会回退后续选择。')].filter(Boolean).join('\n');
+        :[inferredNote,b.dataset.note,(b.dataset.score||'')+(v.side?'本轮支线，不消耗约会':picked?'再次点击可取消本次及后续选择':'选入本轮推演。改选会回退后续选择。')].filter(Boolean).join('\n');
     }
   }
   for(const edge of plan.paths)if(edge.a.blocked||edge.b.blocked){
     edge.el.style.opacity='.18'
   }
 }
-function restoreTrial(g,trial,{replace=false,persist=true,allowEmpty=false}={}){
+function restoreTrial(g,trial,{persist=true}={}){
   if(!Array.isArray(trial?.choices)||!Array.isArray(trial.side)||![0,1,2].includes(trial.round))return false;
   const records=trial.choices.filter(pair=>Array.isArray(pair)&&lookup.get(pair[0])?.game===g&&
     Number.isInteger(pair[1])&&lookup.get(pair[0]).items[pair[1]]);
   const side=trial.side.filter(k=>typeof k==='string'&&sideGame(k)===g&&lookup.get(k.split(':')[0]).items[k.split(':')[1]]?.side);
   const base=baseSnapshot(trial.bases?.[g],g);
   if(trial.bases?.[g]&&!base)return false;
-  if(!allowEmpty&&!base&&!records.length&&!side.length)return false;
-  if(replace)remember();
+  if(!base&&!records.length&&!side.length)return false;
   clearTrial(g);
   if(g===1)round=trial.round;
   setBase(g,base);

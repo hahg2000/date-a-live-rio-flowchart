@@ -18,7 +18,7 @@ function baseSnapshot(r,g){
   const replay=g===1&&prm[10]===5&&scriptPath(r.script).startsWith('1st/day04_')&&
     lookup.get(map5).items.some(v=>scriptPath(v.event)===scriptPath(r.script));
   return {slot:r.slot,file:r.file,saved_at:r.saved_at,mtime_ms:r.mtime_ms??null,script:r.script,nodeId:replay?map5:r.nodeId,
-    nearby:r.nearby??(r.confidence==='中'),lineOffset:Number(r.lineOffset)||null,prm,flags_8100}
+    nearby:r.nearby??(r.confidence==='中'),lineOffset:Number(r.file_off??r.lineOffset)||null,prm,flags_8100}
 }
 
 function setBase(g,base){
@@ -61,7 +61,7 @@ function updateBaseMenu(){
   const g=selected().game, base=trialBases[g], menu=$('trialBase');
   if(!menu)return;
   const rows=exportedPositions.filter(r=>saveGame(r)===g);
-  const options=[new Option(rows.length||base?'基线：初始状态':'基线：初始状态（暂无存档）','')];
+  const options=[new Option('空白存档','')];
   let value='';
   for(const r of rows){
     const snap=baseSnapshot(r,g);
@@ -79,7 +79,8 @@ function updateBaseMenu(){
     old.disabled=true;options.splice(1,0,old);value=old.value
   }
   menu.replaceChildren(...options);menu.value=value;
-  menu.title=base?baseTitle(base)+' · '+base.saved_at+'，沿用该档分数与可推导选择；路线上下节点仍可自由点选':'选择本作存档作为基线初始状态；只用存档推导出的选项，不会锁死上方节点';
+  menu.title=base?baseTitle(base)+' · '+base.saved_at+'，沿用该档分数与可推导选择，基线上下均可点选。':
+    rows.length?'空白存档从零分开始，也可以选择本作已有存档。':'本作暂无存档，推演从零分开始。';
   menu.disabled=!base&&options.every(o=>!o.value||o.disabled);
 }
 
@@ -88,11 +89,11 @@ if(trialBaseSelect)trialBaseSelect.onchange=e=>{
   const g=selected().game, slot=Number(e.target.value);
   const base=slot?baseSnapshot(exportedPositions.find(r=>r.slot===slot),g):null;
   if(slot&&!base){updateBaseMenu();notify('存档已更新，请重新选择。');return}
-  remember();clearTrial(g);setBase(g,base);
+  clearTrial(g);setBase(g,base);
   if(!base&&g===1)round=0;
   $('actor').value='';$('query').value='';onlyBooks=false;
   saveRun();jumpOnAtlas(base?.nodeId||byGame(g)[0].id,{keepZoom:true});
-  notify(base?'已从存档 #'+slotLabel(base)+' 继续推演，路线上下节点均可自由点选。':'已切回基线初始状态。')
+  notify(base?'已从存档 #'+slotLabel(base)+' 继续推演，路线上下节点均可自由点选。':'已切回空白存档。')
 };
 const trialBaseJump=$('baseJump');
 if(trialBaseJump)trialBaseJump.onclick=()=>{

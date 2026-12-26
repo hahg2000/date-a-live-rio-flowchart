@@ -6,6 +6,8 @@
 #trialBase{width:clamp(175px,16vw,265px);color:#38368c;border-color:#c9c9ee;font-weight:600;text-overflow:ellipsis}
 #trialBase:disabled,#round:disabled{opacity:1;background:#f1f3f9;color:#5b6381}
 .trial-info{margin-top:6px}
+#openSynthesize,#openPatch{min-width:138px;white-space:nowrap}
+#openPatch{margin-left:auto;color:#4c5680}
 #baseJump{padding:1px 5px;font-weight:600}
 #feedback{margin-right:6px}
 .trial .row{gap:6px}
@@ -35,7 +37,7 @@
 #possible button.off{color:#626a80;background:#f1f3f8;border-style:dashed}
 #feedback{font-size:12px;color:var(--sub);line-height:1.55}
 .runbar{padding:7px 14px;display:flex;gap:6px;align-items:center;background:#f6f6ff;border-bottom:1px solid var(--stroke)}
-#runtext{color:#373973;flex:1;font-size:13px;line-height:1.55}
+#runtext{color:#373973;flex:1 1 200px;font-size:13px;line-height:1.55}
 .runbar{flex-wrap:wrap;justify-content:space-between}
 #views,#saveActions{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
 #views{background:#f0f2fa;border-radius:10px;padding:4px}
@@ -79,6 +81,8 @@ button.pick.concealed{border:1px dashed #cbd2e6;background:#f8f9fd}
 .pick-body{display:flex;flex-wrap:nowrap;align-items:center;gap:4px 7px;flex:1 1 auto;min-width:0}
 .pick .word{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 .pick .effect{flex-shrink:0;white-space:nowrap;max-width:100%;font-size:13px;font-weight:600;color:#366854;background:#e5f7f2;padding:2px 4px;border-radius:5px;margin-left:auto}
+.pick[data-label*="FLAG END"] .pick-body{column-gap:4px}
+.pick[data-label*="FLAG END"] .effect{font-size:12px;padding-inline:2px}
 .pick .effect.side{color:#475569;background:#f1f5f9}
 .pick .effect.zero{color:#64748b;background:#f1f5f9}
 .pick .effect.negative{color:#b91c1c;background:#fef2f2}

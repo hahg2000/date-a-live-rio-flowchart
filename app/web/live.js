@@ -52,11 +52,11 @@ function liveFrame(frame){
   const kind=anchor.kind||'ScriptStart';
   const label=({Mes:'台词',MapPlace:'地图地点',MapStart:'地图',MapInit:'地图',
     SetChoice:'选项',ShowChoices:'选项菜单',Ending:'结局'})[kind]||'剧本切换中';
-  return {live:true,script:frame.script,prm:frame.prm,flags_8100:frame.flags_8100,
+  return dagPosition({live:true,script:frame.script,prm:frame.prm,flags_8100:frame.flags_8100,
     flags_8200:frame.flags_8200,refs:frame.refs,checks:frame.checks,anchor,code_off:frame.code_off,
     updated_at:frame.updated_at||new Date().toISOString(),lineOffset:hexOffset(pc),
     nodeId:n?.id??null,chapter:n?.chapter,confidence:nearby?'中':'高',
-    method:nearby?(frame.method||'附近节点'):label,preview:anchor.text||''}
+    method:nearby?(frame.method||'附近节点'):label,preview:anchor.text||''})
 }
 
 function receiveLive(payload){

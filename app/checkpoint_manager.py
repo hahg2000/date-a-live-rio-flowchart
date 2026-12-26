@@ -21,8 +21,6 @@ APP_DIR = Path(__file__).resolve().parent
 ROOT = APP_DIR.parent
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
 
 from build_guide import SAVES
 from live_probe import FLAG_BITS

@@ -10,7 +10,7 @@ The result maps a decision key to the list of required 0x8100 bits:
   * "mapId:optionIndex" for a gated map place;
   * "nodeId"           for a gated route menu / event / scene node.
 Nodes absent from the map (common scenes, prologue, 十香/折纸/四糸乃, …) are never
-round-locked. 6/26 and 6/27 use guard-aware reachability on Script.pck transitions.
+round-locked. 6/26 through 6/28 use guard-aware reachability on Script.pck transitions.
 Later route nodes use their script entry gates.
 """
 from __future__ import annotations

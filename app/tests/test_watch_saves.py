@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from watch_saves import (ROOT, SaveWatcher, decode, flags, load_addresses, load_key,
                          prepare_guide)
 from conditions import LOCAL, PRM, SYSTEM, evaluate
@@ -35,18 +35,21 @@ class SaveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             flags(bytes(0x0509), 0x508, 8, 0x568)
 
-    def test_assistant_is_only_embedded_in_server_page(self):
+    def test_assistant_and_guide_are_separate_pages(self):
+        from save_assistant import assistant_page
+        from types import SimpleNamespace
         page = prepare_guide()[0]
-        assistant = prepare_guide(assistant=True)[0]
-        for text in ('id="copyPanel"', 'href="#copies"', '/*local-session*/null',
-                     "function requestVault(", "恢复到原槽位", "为此节点保存副本"):
+        assistant = assistant_page(SimpleNamespace(nodes={}))
+        for text in ('/*local-session*/null', "X-Guide-Session", "恢复到原槽位",
+                     'id="source"', 'id="capture"', 'id="scan"'):
             self.assertNotIn(text, page)
             self.assertIn(text, assistant)
+        for text in ('href="#trial"', 'id="saveStatus"', 'transitionDag', 'openSynthesizeDialog'):
+            self.assertIn(text, page)
+            self.assertNotIn(text, assistant)
         for html in (page, assistant):
-            self.assertNotIn('id="detail"', html)
-            self.assertNotIn('id="inspect"', html)
-            self.assertIn('href="#trial"', html)
-            self.assertIn('id="saveStatus"', html)
+            self.assertNotIn('href="#copies"', html)
+            self.assertNotIn('id="copyPanel"', html)
 
     def test_ast_and_unknown_values(self):
         tree, otherwise = parse_if(self.index.blocks["1st/day05_mp2"], 0x6C4)

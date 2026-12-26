@@ -1,4 +1,4 @@
-"""Optional read-only DALRR monitor + checkpoint/patch server. Run with python -B live_server.py on Windows.
+"""Optional read-only DALRR monitor + checkpoint/patch server. Run with python -B app/live_server.py on Windows.
 
 /live reads game memory with PROCESS_VM_READ | PROCESS_QUERY_INFORMATION only.
 Never sends keyboard or mouse input and never writes game memory.
@@ -24,11 +24,7 @@ import sys
 from threading import Lock
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent
-for entry in (str(ROOT), str(ROOT / "app")):
-    if entry not in sys.path:
-        sys.path.insert(0, entry)
-from build_guide import APP_DIR, GAME, SAVES, index_blocks, scripts, u32
+from build_guide import APP_DIR, GAME, ROOT, SAVES, index_blocks, scripts, u32
 from live_probe import GameReader, IdleSignal, ProbeError
 from story_index import StoryIndex
 from stsc import instructions
@@ -723,7 +719,7 @@ def synthesize_checkpoint_patch(manager, replay, data, save_dir=None):
         "ok": True,
         "dry_run": dry_run,
         "applied": False,
-        "scope": "《凛祢乌托邦》1st（当前重放：序章 → 6/29 地图 1 / 事件选项；6/29 地图 2 起暂未覆盖）",
+        "scope": "《凛祢乌托邦》1st · 正向重放至当前路径的下一个菜单或地图",
         "base": base_public,
         "decisions": result["decisions"],
         "path_summary": [

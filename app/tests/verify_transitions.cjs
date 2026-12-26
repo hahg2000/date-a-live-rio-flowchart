@@ -15,8 +15,13 @@ for(const c of cases){
   assert.deepEqual([...result.evidence.keys()].sort(),c.evidence,c.label);
   assert.deepEqual(Object.fromEntries(result.ambiguity),c.ambiguity,c.label);
 }
-console.log('JS verified',cases.length,'worst first pass, ms',Math.max(...timings).toFixed(3));
-for(const c of cases.filter(c=>['#09','#14','#16','#17'].includes(c.label))){
+console.log('JS verified',cases.length,'worst first pass, ms',Math.max(...timings).toFixed(3),
+  cases[timings.indexOf(Math.max(...timings))].label);
+const third=timings.filter((_,i)=>cases[i].stage.startsWith('1st/day03_')).sort((a,b)=>a-b);
+console.log('Day 3',third.length,'p50 / p95 / max ms',
+  ...[.5,.95,1].map(q=>third[Math.ceil(q*third.length)-1].toFixed(3)));
+for(const c of cases.filter(c=>['#09','#14','#16','#17','6/28-1st/day03_ORIGAMI1#1',
+    '6/28-1st/day03_TOUKA2#1','6/28-1st/day03_03','return-2-1-2'].includes(c.label))){
   const durations=[];
   for(let i=0;i<100;i++){
     const t=performance.now();

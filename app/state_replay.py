@@ -1,7 +1,7 @@
 """Read-only STSC state replay for route-trial synthesis (#017 template patches).
 
 This module executes the real Chinese STSC scripts far enough to follow the
-player's chosen menus and maps. It only simulates Prm/0x8100/0x8200/A0/A2
+player's chosen menus and maps. It only simulates Prm/0x8000/0x8100/0x8200/A0/A2
 values; it never talks to the game process and never writes save files.
 The caller (live_server / tests) supplies the decoded base state and the
 current System.dat 0x8200 flags as an immutable starting reference.
@@ -15,11 +15,13 @@ from stsc import U32, instructions, parse_if
 from story_index import normalize
 
 ENTRY = 0x3C
+RUNTIME = 0x80000000
 TEMP, PRM, LOCAL, SYSTEM, A2 = (
     0xA0000000, 0xA1000000, 0x81000000, 0x82000000, 0xA2000000)
 BANKS = {
     PRM: "prm",
     TEMP: "scratch",
+    RUNTIME: "flags_8000",
     LOCAL: "flags_8100",
     SYSTEM: "flags_8200",
     A2: "a2",
@@ -27,6 +29,7 @@ BANKS = {
 LABELS = {
     TEMP: "A0",
     PRM: "Prm",
+    RUNTIME: "0x8000",
     LOCAL: "0x8100",
     SYSTEM: "0x8200",
     A2: "A2",
@@ -170,6 +173,7 @@ class ReplayEngine:
         """PC CHN 0x1E, handler 0x484660. First match wins. With bit 15
         set the final row is unconditional, irrespective of its key. Otherwise
         a miss resumes at the byte following the table, even for zero rows.
+        This includes day05_01 @0x146: Prm[26]=1 takes the final row.
         """
         data = self.script_data(script)
         cache = data.setdefault("switches", {})
@@ -250,6 +254,9 @@ class ReplayEngine:
             system = [0] * 636
         return {
             "prm": prm_state,
+            # Runtime flags are not supplied by the save. Track only writes
+            # observed during this replay, cloned with each map probe.
+            "flags_8000": {},
             "flags_8100": local[:FLAG_BITS],
             "flags_8200": system,
             "scratch": dict(scratch or {}),
@@ -268,6 +275,8 @@ class ReplayEngine:
             return state["prm"][index]
         if bank == TEMP:
             return state["scratch"].get(index)
+        if bank == RUNTIME:
+            return state["flags_8000"].get(index)
         if bank == LOCAL:
             if 0 <= index < len(state["flags_8100"]):
                 return state["flags_8100"][index]
@@ -518,6 +527,11 @@ class _Machine:
         if ref >= 0xFF000000 or ref < 0x80000000:
             raise ReplayError(f"写入了非法立即数引用：0x{ref:08X}", "invalid_write")
         bank, index = ref & 0xFFFF0000, ref & 0xFFFF
+        if bank == RUNTIME:
+            # day04_mp2 initializes [3] before testing it. Never register
+            # this temporary bit as a patchable 0x8100 change.
+            self.state["flags_8000"][index] = int(bool(value))
+            return
         if bank == PRM:
             if index not in self.engine.prm_indices and index not in self.state["prm"]:
                 raise ReplayError(f"Prm[{index}] 不在参数映射中。", "unknown_prm")
@@ -621,20 +635,31 @@ class _Machine:
         self.map_places = []
         self.call_stack = []
 
-    def _eval_condition(self, tree, script, pc, kind):
+    def _if_target(self, tree, script, pc, yes, no):
         self.branch_count += 1
         value = self.engine._eval_tree(tree, self.state, self.assumptions)
+        if value is None and RUNTIME in _tree_refs(tree):
+            # The day07 ending scripts read an external 0x8000[0]. Only
+            # bypass the test if both arms play a movie and immediately
+            # rejoin at exactly the same PC. Never invent a runtime value.
+            data = self.engine.script_data(script)
+            code = data["by_pc"]
+            if code[yes][0] == code[no][0] == 0x30:
+                jump, join = code[yes][2], code[no][2]
+                if (code[jump][0] == 0x06 and code[jump][2] == no and
+                        U32.unpack_from(data["block"], jump + 1)[0] == join):
+                    return join
         if value is None:
             refs = sorted({_ref_formula(ref) for ref in _tree_refs(tree)})
             detail = {
-                "script": script, "pc": f"0x{pc:X}", "kind": kind,
+                "script": script, "pc": f"0x{pc:X}", "kind": "if",
                 "formula": _tree_formula(tree), "refs": refs,
             }
             self.uncovered.append(detail)
             raise ReplayError(
                 f"存在无法判定的剧本条件：{detail['formula']}（{script} @0x{pc:X}）。",
                 "uncovered_condition", {**detail, "uncovered": list(self.uncovered)})
-        return bool(value)
+        return yes if value else no
 
     def _choose_menu_option(self, node, option_index, pending):
         items = node.get("items") or []
@@ -911,7 +936,7 @@ class _Machine:
             return True
         if op == 0x1D:
             tree, otherwise = self.engine.if_tree(script, pc)
-            self.pc = next_pc if self._eval_condition(tree, script, pc, "if") else otherwise
+            self.pc = self._if_target(tree, script, pc, next_pc, otherwise)
             return True
         if op == 0x1E:
             ref, cases, fallback = self.engine.switch_table(script, pc)

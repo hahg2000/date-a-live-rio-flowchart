@@ -120,6 +120,9 @@ class LocationTests(unittest.TestCase):
             path.write_text(json.dumps([first]), encoding="utf-8-sig")
             feed.refresh()
             snap = Path(root)/"app"/"saves.js"
+            report = Path(root)/"output"/"存档匹配核对表.csv"
+            self.assertIn("1st/day01_mp1#0", report.read_text(encoding="utf-8-sig"))
+            self.assertFalse((Path(root)/report.name).exists())
             self.assertFalse((Path(root)/"saves.js").exists())
             original = snap.read_bytes()
             for invalid in ("[", "{}", json.dumps([first, first])):

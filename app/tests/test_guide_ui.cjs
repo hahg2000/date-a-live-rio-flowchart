@@ -325,6 +325,10 @@ async function checkEvidence(page,records){
   assert.match(await answer.getAttribute('class'),/inferred/);
   await page.click('[href="#trial"]');
   await page.waitForSelector('#trialPanel');
+  assert.equal(await page.locator('#undo,#patchAdvanced').count(),0);
+  assert.equal(await page.locator('#trialBase option[value=""]').innerText(),'空白存档');
+  assert.equal(await page.innerText('#restart'),'清空本轮');
+  assert(await page.isVisible('#openPatch'));
   assert.equal(await page.locator('.inferred,.inferred-tag,.inferred-dot,.picked').count(),0);
   assert.equal(await page.locator('.toc-actions button').count(),2);
   assert(await page.evaluate(()=>{
@@ -343,6 +347,7 @@ async function checkEvidence(page,records){
   assert.equal(await page.locator('#toc details:not([open])').count(),0);
   await page.evaluate(()=>{tocAllMode='auto';renderList()});
   await page.selectOption('#trialBase','2');
+  assert.equal(await page.innerText('#restart'),'复原到基线');
   const state=()=>page.evaluate(()=>[firstState().points['十香'],firstState().points['折纸'],firstState().complete]);
   const choice=page.locator('.trial-origin .pick').first();
   assert.deepEqual(await state(),[3,0,2]);
@@ -368,7 +373,9 @@ async function checkEvidence(page,records){
   assert((await page.locator('#toc .toc-choice').allInnerTexts()).includes('已选'));
   await page.click('#restart');
   assert.deepEqual(await state(),[3,0,2]);
-  await page.click('#undo');
+  assert.equal(await page.inputValue('#trialBase'),'2');
+  assert.equal(await page.isDisabled('#restart'),true);
+  await choice.click();
   assert.deepEqual(await state(),[3,1,3]);
   await page.evaluate(()=>jumpOnAtlas(firstMap(2,2)));
   await old.click();
@@ -395,9 +402,8 @@ async function checkEvidence(page,records){
   await page.selectOption('#trialBase','2');
   assert.deepEqual(await state(),[9,0,2]);
   assert.equal(await old.getAttribute('aria-pressed'),'false');
-  await page.click('#undo');
-  assert.deepEqual(await state(),[3,1,3]);
   await page.selectOption('#trialBase','');
+  assert.equal(await page.innerText('#restart'),'清空本轮');
   assert.deepEqual(await state(),[0,0,0]);
   const checks=await page.evaluate(()=>{
     function start(id,prm,offset=null){
@@ -674,6 +680,82 @@ async function checkStages(page){
   assert.deepEqual(results.otherGames,['pending','unmet','pending','unmet','pending','unmet'])
 }
 
+async function checkDayThree(page,records){
+  for(const [width,height] of [[1920,1080],[1440,900]]){
+    await page.setViewportSize({width,height});
+    const report=await page.evaluate(async template=>{
+      // VM prefix 8,2,1,1,1,1,6 in gate 3. No data is sent to a service.
+      const row=(name,flags,prm={},extra={})=>({
+        ...template,script:'1st/day03_'+name,nodeId:'1st/day03_'+name+'#0',
+        prm:{...Object.fromEntries(Object.keys(data.params).map(i=>[i,0])),
+          2:2,7:2,9:1,10:3,13:3,16:2,22:1,...prm},
+        flags_8100:Array.from({length:513},(_,i)=>+flags.includes(i)),
+        flags_8200:Array(636).fill(0),...extra
+      });
+      const errors=[];
+      const expect=(ok,why)=>{if(!ok)errors.push(why)};
+      const plain=[7,8,17,18,28,29,32,36], lunch='1st/day03_01c2#0';
+      const map=row('mp1',plain);
+      for(const bit of [0,1]){
+        map.flags_8200[8]=bit;
+        const proof=inferChoices(map);
+        expect(proof.ambiguity.get(lunch)?.options===2&&!proof.has(lunch+':2'),'shared history')
+      }
+      const repeat=row('YOSHINO0',plain);
+      applyLocations([repeat]);
+      expect(inferChoices(repeat).inference.paths===2,'inspection orders');
+      expect(positionOf(repeat.nodeId).el.querySelectorAll('.inferred').length===2,'inspection highlights');
+      const terminal=row('01c2r',plain,{}, {nodeId:null,lineOffset:'0x5cd'});
+      applyLocations([terminal]);
+      expect(activeSave().nodeId===lunch&&!!positionOf(lunch).el.querySelector('.inferred.independent-be'),'lunch BE');
+      expect(!plan.paths.some(e=>e.a===positionOf(lunch)&&e.routeFlow.classList.contains('on')),'BE outgoing');
+      const rinne=row('RINNE1',[6,7,17,18,28,29,32,33],{2:0,8:6,9:6,10:2,13:4,22:0},{file_off:0x24e8});
+      applyLocations([rinne]);
+      expect(!!positionOf(rinne.nodeId).el.querySelector('.independent-be.inferred'),'Rinne BE');
+      for(const [name,flags,prm,pc,bypass] of [
+        ['ORIGAMI1',[...plain,2,34],{1:1},0x38c,0x632],
+        ['TOUKA2',[2,7,17,18,28,29,32,34,36],{},0x979,0xe45]
+      ]){
+        const m=row(name,flags,prm,{file_off:pc}), first=m.nodeId, second=first.replace('#0','#1');
+        const explicit={...m,file_off:undefined,nodeId:second};
+        expect(inferEarlyChoices(explicit).stage===second,name+' ordinal');
+        const jump={...m,file_off:bypass,nodeId:second};
+        expect(dagPosition(jump).nodeId===first&&inferChoices(jump).has(first+':1'),name+' bypass');
+        expect(dagPosition({...m,anchor:{kind:'SetChoice',offset:pc-11}}).nodeId===second,name+' live');
+        expect(inferEarlyChoices({...m,file_off:pc-11}).stage===second,name+' SetChoice');
+        applyLocations([m]);
+        const proof=inferChoices(activeSave()),a=positionOf(first),b=positionOf(second);
+        expect(activeSave().nodeId===second&&b.el.classList.contains('current-save'),name+' location');
+        expect(proof.has(first+':0')&&!proof.has(second+':0')&&!proof.has(second+':1'),name+' evidence');
+        expect(proof.has(lunch+':2'),name+' local evidence');
+        const link=plan.paths.find(e=>e.a===a&&e.b===b);
+        expect(link?.routeFlow.classList.contains('on')&&getComputedStyle(link.routeFlow).animationName==='route-flow',name+' flow');
+        expect(!plan.paths.some(e=>e.a===b&&e.routeFlow.classList.contains('on')),name+' outgoing')
+      }
+      await document.fonts.ready;
+      const cols=['.tocpanel','#stage','#saveStatus'].map(x=>document.querySelector(x).getBoundingClientRect());
+      expect(cols[0].right<=cols[1].left&&cols[1].right<=cols[2].left&&cols[2].right<=innerWidth,'panels');
+      for(const grid of world.querySelectorAll('.mapbox .chips')){
+        const cells=[...grid.children];
+        expect(cells.every(c=>Math.abs(c.offsetWidth-cells[0].offsetWidth)<=1&&c.scrollWidth<=c.clientWidth+1),'grid')
+      }
+      for(const edge of plan.paths){
+        const {a,b,el,side}=edge;
+        const start=el.getPointAtLength(0),end=el.getPointAtLength(el.getTotalLength());
+        const dist=(p,k)=>side?Math.abs(Math.abs(p.x-k.x)-k.width/2):Math.abs(Math.abs(p.y-k.y)-k.height/2);
+        expect(dist(start,a)<1&&dist(end,b)<1,'wire '+a.title+'->'+b.title)
+      }
+      const png=await statusPng(statusSnapshot().sheet),image=await createImageBitmap(png);
+      const size=[image.width,image.height];image.close();
+      return {errors,size,panels:cols.map(r=>Math.round(r.width)),wires:plan.paths.length}
+    },records[0]);
+    await page.evaluate(r=>applyLocations(r),records);
+    assert.deepEqual(report.errors,[]);
+    assert(report.size[0]>0&&report.size[1]>report.size[0]);
+    console.log(width,height,report)
+  }
+}
+
 async function main(){
   const browser = await chromium.launch({channel:'chrome',headless:true});
   try{
@@ -697,6 +779,7 @@ async function main(){
     await checkEvidence(page,records);
     await checkHistory(page,records);
     await checkStages(page);
+    await checkDayThree(page,records);
     assert.equal(await page.locator('#detail,#inspect,#copyPanel,.tocpanel .trial,.bookmark').count(),0);
     await page.selectOption('#statusSlot','1');
     await selected(1);
@@ -720,8 +803,9 @@ async function main(){
     await page.waitForSelector('#trialPanel');
     assert.equal(await page.locator('#world .save-position,#world .picked').count(),0);
     await page.locator('#world .chosen .pick').last().click();
-    assert(await page.isEnabled('#undo'));
-    await page.click('#undo');
+    assert(await page.isEnabled('#restart'));
+    await page.click('#restart');
+    assert.equal(await page.locator('#world .picked').count(),0);
     await page.click('[href="#guide"]');
     await selected(1);
     assert.equal(await page.locator('.current-save .picked').count(),0);

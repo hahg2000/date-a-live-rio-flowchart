@@ -1,17 +1,73 @@
-  <aside id="copyPanel" class="panel side" aria-labelledby="saveHeading" hidden>
-    <div class="row between"><h2 id="saveHeading">节点副本</h2><button id="hideCopies" class="quiet">收起 ×</button></div>
-    <div class="copy-target"><small id="copyChapter"></small><strong id="target"></strong></div>
-    <p id="bridgeStatus" class="muted">正在读取本机存档…</p>
-    <label id="attachTrial"><input type="checkbox" id="withTrial" checked> 同时记住本作品的推演</label>
-    <label for="note">副本备注</label>
-    <input id="note" maxlength="100" placeholder="例如，选项前">
-    <button class="primary" id="arm">记录下一次普通存档</button>
-    <p id="armed" class="muted" role="status"></p>
-    <div class="section">
-      <div class="row between"><label for="slots">选择已有存档</label><button class="quiet" id="reload">更新列表</button></div>
-      <select id="slots" aria-label="按保存时间选择存档"></select>
-      <button id="bind">为此节点保存副本</button>
-      <p id="asOf" class="muted"></p>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>约战 · 存档助手</title>
+<style>/*assistant.css*/</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="10" fill="#393b36"/><g stroke="#fffef9" fill="none" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M7.5 12 17 7l9.5 5-9.5 5z" fill="#fffef9"/><path d="m7.5 17 9.5 5 9.5-5m-19 5 9.5 5 9.5-5"/></g></svg>
+    <h1>存档助手</h1><span>真实模板库</span>
+  </div>
+  <div class="tools">
+    <button id="review">待核对</button>
+    <button id="refresh"><span data-icon="refresh"></span>刷新存档</button>
+    <button id="scan"><span data-icon="scan"></span>批量扫描</button>
+    <button id="capture" class="primary" aria-pressed="false"><i></i><span>连续捕获</span></button>
+  </div>
+</header>
+<div id="notice" role="status" hidden></div>
+<main>
+  <aside class="panel sidebar">
+    <label class="eyebrow" for="game">当前作品</label>
+    <select id="game"><option value="1">凛祢乌托邦</option><option value="2">或守安装</option><option value="3">凛绪轮回</option></select>
+    <div class="coverage">
+      <div class="between"><b>模板覆盖</b><strong id="total">—</strong></div>
+      <progress id="progress" value="0" max="1" aria-label="模板覆盖率"></progress>
+      <small id="missingCount">正在检查模板库…</small>
     </div>
-    <div id="bookmarks"></div>
+    <nav id="chapters" aria-label="章节"></nav>
+    <div class="bottom">
+      <button id="history"><span data-icon="history"></span>捕获记录</button>
+      <button id="advanced"><span data-icon="archive"></span>副本与恢复</button>
+    </div>
   </aside>
+  <section class="panel center">
+    <div class="toolbar">
+      <div class="between">
+        <div class="heading"><h2 id="sectionTitle">全部节点</h2><small id="results"></small></div>
+        <label class="filter"><input id="missing" type="checkbox">仅看缺失</label>
+      </div>
+      <label class="search"><span data-icon="search"></span><input id="query" type="search" placeholder="搜索角色、地点、选项或节点 ID" aria-label="搜索节点"></label>
+    </div>
+    <div id="list" class="scroll"></div>
+  </section>
+  <aside class="panel inspector scroll" aria-label="节点详情">
+    <div id="details"></div>
+    <section id="editor" hidden>
+      <label for="source">选择已有存档</label>
+      <select id="source"></select>
+      <div id="evidence"></div>
+      <input id="note" maxlength="100" placeholder="模板备注（选填）" aria-label="模板备注">
+      <button id="save" class="primary">保存为节点模板</button>
+      <button id="once" title="只监听下一次普通保存。若与选中节点不符，保留在待核对中。">捕获下一次普通存档</button>
+      <small id="saveHint"></small>
+    </section>
+    <section id="stored"></section>
+  </aside>
+</main>
+<footer>
+  <div><span id="connection">正在读取本机存档…</span><span id="hotkey"></span></div>
+  <span id="footnote">归档只写入本机模板库，不修改游戏存档。</span>
+</footer>
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <div class="between"><h2 id="dialogTitle"></h2><button id="close" aria-label="关闭">×</button></div>
+  <div class="scroll" id="dialogBody"></div>
+  <div id="dialogFoot" class="between"></div>
+</dialog>
+<script>/*assistant.js*/</script>
+</body>
+</html>

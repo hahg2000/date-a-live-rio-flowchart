@@ -78,7 +78,7 @@ async function checkpointRequest(path,options={}){
     return data
   }catch(error){
     if(error.name==='AbortError')throw Error('检查点服务响应超时')
-    if(error instanceof TypeError)throw Error('检查点服务未连接，请确认 live_server.py 正在运行')
+    if(error instanceof TypeError)throw Error('检查点服务未连接，请双击「启动实时服务.bat」。')
     throw error
   }finally{clearTimeout(timeout)}
 }

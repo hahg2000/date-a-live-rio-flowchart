@@ -27,12 +27,11 @@ const id1=(s,j=0)=>'1st/'+s+'#'+j, id2=(s,j=0)=>'2nd/'+s+'#'+j, id3=(s,j=0)=>'3r
 const firstMap=(day,no)=>id1('day0'+day+'_mp'+no);
 const secondMaps=['010_02_99','015_02_99','020_03_99','023_02_99'].map(s=>id2(s));
 const byGame=g=>nodes.filter(n=>n.game===g);
-const earlyEnds={
-  day01_RINNE2:[0],day02_TOUKA1:[0],day03_01c2:[1],day04_TOUKA1:[2],
-  day05_ORIGAMI2:[0],day05_TOUKA3:[1],day05_ORIGAMI3:[1],
-  day05_YOSHINO3:[2],day05_KOTORI3:[2],day05_KURUMI3:[0,1],
-  day03_RINNE1:[0],day05_RINNE1:[0],day06_RINNE1b:[0]
-};
+const earlyEnds={};
+for(const key of Object.keys(data.endingRules?.independent||{})){
+  const [id,i]=key.split(':');
+  if(id.startsWith('1st/')&&id.endsWith('#0'))(earlyEnds[id.slice(4,-2)]??=[]).push(Number(i))
+}
 // Examples from the Steam walkthrough. Results can also depend on earlier choices.
 const goodExamples={
   '601_13_01#0':0,'601_14_01#0':0,'602_13_02#1':0,'602_14_02#0':0,
@@ -535,8 +534,7 @@ function decorate(){
   paintMarks(evidence);
   markCurrentSave();
   paintConditions();
-  if(view==='guide')paintCheckpoints();else clearCheckpointBadges();
-  if(view==='copies')assistant.render()
+  paintCheckpoints()
 }
 function positionOf(id){
   if(!plan)return;

@@ -3,7 +3,7 @@ const lastNode=new Map();
 let currentView=null;
 function switchView(){
   const name=location.hash.slice(1);
-  const next=['trial','guide'].includes(name)?name:assistant?'copies':'guide';
+  const next=['trial','guide'].includes(name)?name:'guide';
   if(currentView===next)return;
   const game=selected().game;
   if(currentView){
@@ -12,7 +12,6 @@ function switchView(){
   }
   view=next;
   const trial=view==='trial';
-  const manage=view==='copies';
   let target=lastNode.get(view+':'+game);
   if(trial&&!target&&trialBases[game])target=trialBases[game].nodeId;
   if(view==='guide'&&!target&&isLocated(activeSave())&&saveGame(activeSave())===game)
@@ -31,10 +30,9 @@ function switchView(){
   $('query').value='';$('actor').value='';onlyBooks=false;
   $('toc').replaceChildren();
   document.body.dataset.view=view;
-  document.title=assistant?'约战 · 存档助手':trial?'约战 · 路线推演':'约战 · 分支手册';
-  if(!assistant)$('modeLabel').textContent=trial?'独立推演':'本地手册 · 存档只读';
+  document.title=trial?'约战 · 路线推演':'约战 · 分支手册';
+  $('modeLabel').textContent=trial?'独立推演':'本地手册 · 存档只读';
   renderStatus();
-  assistant?.show(manage);
   plan=null;full=true;
   render();
   if(currentView||current!==initial)locate(true);

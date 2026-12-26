@@ -66,7 +66,6 @@ footer{padding-top:0;color:var(--sub);font-size:12px}
 footer button{font-size:12px}
 [hidden]{display:none!important}
 @media(max-width:740px){.bar .tabs button{font-size:13px;padding-inline:8px}}
-/*assistant.css*/
 /*atlas.css*/
 /*play.css*/
 /*locations.css*/
@@ -97,7 +96,6 @@ footer button{font-size:12px}
       <nav id="views" aria-label="工作区">
         <a href="#guide">流程图</a>
         <a href="#trial">路线推演</a>
-        <!--assistant-link-->
       </nav>
       <div class="tabs" id="levels">
         <button id="overview">路线总览</button><button id="expanded">全部节点</button>
@@ -116,7 +114,6 @@ footer button{font-size:12px}
         <button id="editSeen" aria-pressed="false" title="手动补记看过的地点或回答，仅保存在浏览器中">标记已看</button>
         <button id="toggleStatus" aria-expanded="false" aria-controls="saveStatus" hidden>当前存档状态</button>
         <button id="saveList">本机存档</button>
-        <!--assistant-toggle-->
     </div>
     <section id="trialPanel" class="trial" aria-label="本轮推演" hidden>
       <div class="row trial-controls">
@@ -125,7 +122,6 @@ footer button{font-size:12px}
         <label class="trial-base">基线<select id="trialBase" aria-label="推演基线"></select></label>
         <select id="round" aria-label="模拟周目"><option value="0">首轮</option><option value="1">后续 · 五人开放</option><option value="2">后续 · 含凛祢</option></select>
         <button id="explain">分数说明</button>
-        <button id="undo">撤回</button>
         <button id="restart">清空本轮</button>
         <button id="openSynthesize" type="button" class="primary trial-synth" title="按当前路线推演重放真实脚本，仅在到达节点有真实模板（检查点或存档助手节点副本）时生成 #017（需实时服务）">按当前推演生成 #017</button>
       </div>
@@ -133,10 +129,7 @@ footer button{font-size:12px}
         <button id="baseJump" class="quiet" hidden></button>
         <span id="feedback"></span>
         <span id="runtext" aria-live="polite"></span>
-        <details id="patchAdvanced" class="trial-advanced">
-          <summary>高级 / 调试：手动改参</summary>
-          <button id="openPatch" type="button" title="高级手动补丁：可任意修改白名单滑块，不保证路径合法；仅写中转槽 #017">打开手动改参面板</button>
-        </details>
+        <button id="openPatch" type="button" aria-haspopup="dialog" aria-controls="patchDialog" title="手动调整模板参数，不校验路线是否可达。确认后仅写入中转槽 #017。">打开手动改参面板</button>
       </div>
     </section>
     <div id="stage" tabindex="0" aria-label="剧情流程图，可拖动平移、滚轮缩放、方向键移动">
@@ -147,7 +140,6 @@ footer button{font-size:12px}
       <span id="charttip">拖动平移 · 滚轮上下移动 · Ctrl + 滚轮缩放</span>
     </div>
   </section>
-  <!--assistant-panel-->
   <aside class="panel" id="saveStatus" aria-labelledby="statusTitle" hidden>
     <div class="row between"><h2 id="statusTitle">当前存档状态</h2><button id="hideStatus" class="quiet" aria-label="收起当前存档状态">收起 ×</button></div>
     <select id="statusSlot" aria-label="选择要查看的存档"></select>
@@ -220,8 +212,8 @@ footer button{font-size:12px}
 <dialog id="pointsHelp">
   <form method="dialog" class="row between"><h2>选项旁的数字怎么算？</h2><button>关闭　×</button></form>
   <p><b>+2</b> 给对应角色加 2 分，<b>−1</b> 减 1 分，<b>0</b> 表示这次计分不变。没有标数字时，仍可能改变剧情。</p>
-  <p>在“基线”下拉框可选择本作现有存档：推演会沿用该档的分数、周目，并把存档能确认的已选选项（绿色虚线推导标记）放到路线图上，不用每次从头点选。选择“基线：初始状态”则从零分开始。</p>
-  <p>基线只提供初始状态，不再锁死路线：基线上下的节点都可以自由点选，实线勾号表示本轮新增或改选的选择。同一分歧改选会回退该分歧之后的推演，可用“撤回”恢复。</p>
+  <p>在“基线”中选择“空白存档”可从零分开始。选择本作已有存档会沿用该档的分数和周目，绿色虚线标出可从该档确认的选择。</p>
+  <p>基线上下的节点都可以点选，实线勾号表示本轮新增或改选的选择。改选会清除该分歧之后的推演。点“复原到基线”可清除本轮选择，保留基线存档的分数和周目。</p>
   <p><b>凛祢乌托邦</b>　前三天各角色的分数会影响 6 月 29 日的候选人。分数高仍要接上 29、30 日的关键约会，避开坏结局。常规个人线最后的来电还会分出好结局和 FLAG END。</p>
   <p><b>或守安装</b>　入线分须大于 2。个人线的结局分另计，四糸乃和八舞须大于 2，其余五人须大于 3。八舞两姐妹只计当前选择的一边。</p>
   <p><b>凛绪轮回</b>　最终选 B 后先判断 Prm[523] &gt; 3，再判断 Prm[522] &gt; 1。从头推演沿用攻略组合，存档起步按剧本计数判断。</p>
@@ -237,7 +229,7 @@ footer button{font-size:12px}
 <script>
 "use strict";
 const data=/*DATA*/;
-let assistant=null, view='guide';
+let view='guide';
 const $=id=>document.getElementById(id), nodes=data.nodes, lookup=new Map(nodes.map(n=>[n.id,n]));
 const titles=['','凛祢乌托邦','或守安装','凛绪轮回'], key='dal-guide-1';
 const saveName=/^Game_\d{3}\.dat$/i, initial='1st/start01#0';
@@ -277,7 +269,7 @@ function restore(x,merge){
 }
 try{const raw=localStorage.getItem(key);if(raw)restore(JSON.parse(raw),false)}
 catch{$('storage').textContent='未能读取旧记录，请保留导出副本。'}
-const saved=id=>books.filter(b=>b.id===id).concat(assistant?.copiesFor(id)||[]);
+const saved=id=>books.filter(b=>b.id===id);
 const selected=()=>lookup.get(current);
 const nodeOrder=new Map(nodes.map((n,i)=>[n.id,i])), tocDepths=new Map();
 function tocDepth(n){
@@ -317,7 +309,7 @@ function renderList(){
   }
   $('filter').hidden=trialMode;
   $('query').placeholder=trialMode?'搜角色、地点或选项':'搜角色、地点、选项或备注';
-  $('filter').replaceChildren(...['全部',assistant?'存档与副本':'有存档'].map((label,i)=>button(label,onlyBooks===!!i?'current':'',()=>{
+  $('filter').replaceChildren(...['全部','有存档'].map((label,i)=>button(label,onlyBooks===!!i?'current':'',()=>{
     onlyBooks=!!i;tocAllMode='auto';renderList()
   })));
   toc.replaceChildren();
@@ -356,7 +348,7 @@ function renderList(){
         if(refs.length){
           const active=refs.includes(activeSave()), label=slotLabel(active?activeSave():refs[0]);
           badges.append(el('span','status toc-slot'+(active?' selected':''),'#'+label+(refs.length>1?' (+'+(refs.length-1)+')':'')))
-        }else if(saved(n.id).length)b.append(el('span','status pink',assistant?.copiesFor(n.id).length?'副本':'书签'));
+        }else if(saved(n.id).length)b.append(el('span','status pink','书签'));
       }
       if(n.id===current)b.setAttribute('aria-current','location');
       group.append(b)
@@ -431,7 +423,6 @@ $('records').onchange=async e=>{
 /*checkpoints.js*/
 /*patch.js*/
 /*synthesize.js*/
-/*bridge.js*/
 /*views.js*/
 loadRun();
 switchView();
