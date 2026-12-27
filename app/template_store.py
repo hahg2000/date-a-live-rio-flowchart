@@ -14,8 +14,9 @@ import hashlib
 import sqlite3
 from pathlib import Path
 
+from save_metadata import SIZE as SAVE_SIZE
+
 COPY_ID_PREFIX = "copy:"
-SAVE_SIZE = 0x2038
 VAULT_DIR = "存档副本"
 VAULT_NAME = "节点存档.sqlite3"
 

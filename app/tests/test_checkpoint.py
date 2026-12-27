@@ -1,8 +1,8 @@
 """Checkpoint archive, restore and config tests (no game input or macro)."""
+from functools import partial
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
-import struct
 import sys
 import tempfile
 import threading
@@ -20,29 +20,9 @@ from checkpoint_manager import (CheckpointError, CheckpointManager, TRANSFER_SLO
                                 decode_save, load_addresses, load_config, save_header,
                                 transfer_path)
 from live_server import LiveHandler
+from tests import save_fixtures
 
-SAVE_SIZE = 0x2038
-
-
-def make_save(slot, key, script, preview, prm, bits=(), year=2026, month=12, day=23,
-              hour=10, minute=30, second=0, data0e=0x41, addresses=None):
-    plain = bytearray(SAVE_SIZE)
-    plain[0xC0:0xC0 + len(preview.encode())] = preview.encode()
-    plain[0x11B0:0x1210] = bytes(96)
-    for bit in bits:
-        plain[0x11B0 + bit // 8] |= 1 << (bit % 8)
-    for index, value in prm.items():
-        struct.pack_into("<i", plain, addresses[int(index)], int(value))
-    name = script.encode()
-    plain[0x1DF0:0x1DF0 + len(name)] = name
-    header = bytearray(0x18)
-    struct.pack_into("<4sIIH", header, 0, b"HADP", SAVE_SIZE, 2, slot)
-    header[0x0E] = data0e
-    struct.pack_into("<HBBBBB", header, 0x10, ((month & 0xF) << 12) | (year & 0xFFF),
-                     day, 0, hour, minute, second)
-    delta = 0xBA - (slot + data0e)
-    body = bytes(b ^ key[(i - delta) % len(key)] for i, b in enumerate(plain[0x18:]))
-    return bytes(header) + body
+make_save = partial(save_fixtures.make_save, data0e=0x41, ms17=0)
 
 
 class StubMonitor:

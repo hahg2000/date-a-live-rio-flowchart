@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from build_guide import ROOT, load_story
+from save_metadata import SIZE
 from state_replay import ReplayEngine, ReplayError
 from story_index import clean_preview, normalize
 from stsc import instructions
@@ -113,7 +114,7 @@ class TemplateCatalog:
                 continue
             try:
                 path = (base / name).resolve()
-                if path.parent != base or path.name != name or path.stat().st_size != 0x2038:
+                if path.parent != base or path.name != name or path.stat().st_size != SIZE:
                     continue
                 raw = path.read_bytes()
             except OSError:

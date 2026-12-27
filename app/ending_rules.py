@@ -9,12 +9,8 @@ from __future__ import annotations
 import re
 import struct
 
-from stsc import U16, U32, instructions, parse_if, _WIDTHS
+from stsc import LOCAL, PRM, SYSTEM, U16, U32, _WIDTHS, instructions, iter_refs, parse_if
 
-TEMP = 0xA0000000
-PRM = 0xA1000000
-LOCAL = 0x81000000
-SYSTEM = 0x82000000
 COMMON_BAD_SCRIPTS = ("1st/day05_02", "1st/day04_02")
 MEMORY_159_KEY = 158  # memory switch is zero-based; UI shows Memory 159
 FLAG_END_SCRIPTS = ("1st/day07_03b",)
@@ -53,17 +49,9 @@ def _header_label(block, strings):
     return ""
 
 
-def _refs(tree):
-    if isinstance(tree, int):
-        yield tree
-    else:
-        yield from _refs(tree[1])
-        yield from _refs(tree[2])
-
-
 def _memory_replay_condition(block, pc):
     tree, otherwise = parse_if(block, pc)
-    refs = set(_refs(tree))
+    refs = set(iter_refs(tree))
     return (LOCAL in refs and PRM in refs), otherwise
 
 

@@ -36,6 +36,8 @@ import struct
 import sys
 import tempfile
 
+from save_metadata import FLAG_BITS, HEADER, SIZE
+
 ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_DIR = ROOT / "checkpoints"
 CHECKPOINT_INDEX = ROOT / "checkpoints.json"
@@ -44,8 +46,6 @@ DEFAULT_BACKUP_PATH = CHECKPOINT_DIR / PATCH_BACKUP_NAME
 DEFAULT_SAVE_DIR = Path.home() / "Documents/Idea Factory/DATE A LIVE  RIO-REINCARNATION"
 DEFAULT_SLOT_PATH = DEFAULT_SAVE_DIR / "Game_016.dat"
 
-SIZE = 0x2038
-HEADER = struct.Struct("<4sIIH2xHBBBBB")
 HEADER_PREFIX_SIZE = 0x18
 TRANSFER_SLOT = 17
 KEY_PERIOD = 0x2000
@@ -53,7 +53,6 @@ KEY_SHIFT = 0xBA
 KEY_SHA256 = "353b318ca68984f3b0dc901cb659c39c968081528e586e2f528e9e0547a7c11b"
 
 FLAG_BASE = 0x11B0
-FLAG_BITS = 756
 MAX_FLAG_ID = FLAG_BITS - 1
 PRM_BASE = 0x1210
 PRM_DAY_INDEX = 10

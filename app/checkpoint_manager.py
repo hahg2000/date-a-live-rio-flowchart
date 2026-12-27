@@ -23,8 +23,8 @@ if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
 from build_guide import SAVES
-from live_probe import FLAG_BITS
-from save_metadata import HEADER, SIZE as SAVE_SIZE
+from save_metadata import FLAG_BITS, HEADER, SIZE as SAVE_SIZE
+from template_store import default_vault_path
 from watch_saves import decode, flags, load_addresses, load_key, text_at
 
 CONFIG_NAME = "checkpoint_config.json"
@@ -183,7 +183,7 @@ class CheckpointManager:
         self.checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir else self.root / CHECKPOINT_DIR_NAME
         self.index_path = Path(index_path) if index_path else self.root / INDEX_NAME
         self.vault_path = (Path(vault_path) if vault_path is not None
-                           else self.root / "存档副本" / "节点存档.sqlite3")
+                           else default_vault_path(self.root))
         self.clock = clock
         self.lock = threading.RLock()
         self._op_lock = threading.RLock()

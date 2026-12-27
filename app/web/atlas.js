@@ -20,7 +20,11 @@ function fillDisplayWord(target,text){
   return target
 }
 const actors=['十香','折纸','四糸乃','狂三','琴里','八舞','美九','凛祢','或守'];
-const tones=['#6742b5','#24609b','#107266','#a1364e','#a65413','#915026','#8a418f','#a33571','#007477'];
+const palette=getComputedStyle(document.documentElement);
+const themeColor=name=>palette.getPropertyValue('--'+name).trim();
+const tones=actors.map(name=>themeColor('hero-'+name));
+const wires={be:themeColor('wire-be'),main:themeColor('wire-neutral'),mix:themeColor('wire-mix'),
+  highlight:themeColor('proof-dot'),flow:themeColor('flow-bg')};
 const firstCast=actors.slice(0,5), secondCast=actors.slice(0,7);
 const codes=['TOUKA','ORIGAMI','YOSHINO','KURUMI','KOTORI'];
 const id1=(s,j=0)=>'1st/'+s+'#'+j, id2=(s,j=0)=>'2nd/'+s+'#'+j, id3=(s,j=0)=>'3rd/'+s+'#'+j;
@@ -568,19 +572,19 @@ function drawAtlas(){
     const tone=tones[actors.indexOf(edge.who)];
     const be=edge.style==='be';
     path.setAttribute('d',edge.d);path.setAttribute('fill','none');
-    path.setAttribute('stroke',be?'#b5443e':tone?mix(tone):'#a8a29e');
+    path.setAttribute('stroke',be?wires.be:tone?mix(tone):wires.main);
     path.setAttribute('class','wire');
     if(edge.style==='conditional'||be)path.setAttribute('stroke-dasharray',be?'5 4':'6 5');
     edge.el=path;svg.append(path);
     const highlight=document.createElementNS(svgNS,'path');
     highlight.setAttribute('d',edge.d);highlight.setAttribute('fill','none');
-    highlight.setAttribute('stroke',tone||'#107966');
+    highlight.setAttribute('stroke',tone||wires.highlight);
     highlight.setAttribute('stroke-width','3');
     highlight.setAttribute('stroke-linecap','round');highlight.setAttribute('stroke-linejoin','round');
     highlight.setAttribute('class','route-highlight');
     const flow=document.createElementNS(svgNS,'path');
     flow.setAttribute('d',edge.d);flow.setAttribute('fill','none');
-    flow.setAttribute('stroke','#e7fff7');flow.setAttribute('stroke-width','1.6');
+    flow.setAttribute('stroke',wires.flow);flow.setAttribute('stroke-width','1.6');
     flow.setAttribute('stroke-linecap','round');flow.setAttribute('stroke-linejoin','round');
     flow.setAttribute('stroke-dasharray','7 15');flow.setAttribute('stroke-dashoffset','0');
     flow.setAttribute('class','route-flow');
@@ -624,7 +628,7 @@ function drawAtlas(){
   }
   decorate();resetView(false);
 }
-function mix(tone){return 'color-mix(in srgb,'+tone+' 55%,#e4eaf8)'}
+function mix(tone){return 'color-mix(in srgb,'+tone+' 55%,'+wires.mix+')'}
 function fitScale(){return Math.min((stage.clientWidth-18)/plan.w,(stage.clientHeight-18)/plan.h)}
 function placeWorld(){
   const bound=(pos,frame,size)=>size<frame?(frame-size)/2:Math.min(40,Math.max(frame-size-40,pos));

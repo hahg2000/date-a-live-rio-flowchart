@@ -7,10 +7,9 @@ from __future__ import annotations
 
 import struct
 
-from state_replay import (
-    ENTRY, FLAG_BITS, LOCAL, PRM, ReplayError, _tree_refs,
-)
-from stsc import instructions, parse_if
+from save_metadata import FLAG_BITS
+from state_replay import ENTRY, ReplayError
+from stsc import LOCAL, PRM, instructions, iter_refs, parse_if
 
 
 SCOPE_PREFIXES = ("1st/start", "1st/day01_")
@@ -41,7 +40,7 @@ def scan_early_references(blocks, prefixes=SCOPE_PREFIXES):
         for pc, op, _text in instructions(block):
             if op == 0x1D:
                 tree, _otherwise = parse_if(block, pc)
-                for ref in _tree_refs(tree):
+                for ref in iter_refs(tree):
                     bank, index = ref & 0xFFFF0000, ref & 0xFFFF
                     if bank == PRM:
                         prm_read.add(index)

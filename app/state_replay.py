@@ -11,13 +11,12 @@ from __future__ import annotations
 from copy import deepcopy
 import struct
 
-from stsc import U32, instructions, parse_if
+from save_metadata import FLAG_BITS
+from stsc import (A2, COMPARE, LOCAL, PRM, RUNTIME, SYSTEM, TEMP, U32,
+                  instructions, iter_refs, parse_if)
 from story_index import normalize
 
 ENTRY = 0x3C
-RUNTIME = 0x80000000
-TEMP, PRM, LOCAL, SYSTEM, A2 = (
-    0xA0000000, 0xA1000000, 0x81000000, 0x82000000, 0xA2000000)
 BANKS = {
     PRM: "prm",
     TEMP: "scratch",
@@ -34,15 +33,6 @@ LABELS = {
     SYSTEM: "0x8200",
     A2: "A2",
 }
-COMPARE = {
-    "==": lambda a, b: a == b,
-    "!=": lambda a, b: a != b,
-    "<=": lambda a, b: a <= b,
-    "<": lambda a, b: a < b,
-    ">=": lambda a, b: a >= b,
-    ">": lambda a, b: a > b,
-}
-FLAG_BITS = 756
 MAX_STEPS = 2_000_000
 PROBE_STEPS = 20_000
 PROBE_DEPTH = 8
@@ -82,14 +72,6 @@ def _tree_formula(tree):
         text = _tree_formula(value)
         return f"({text})" if isinstance(value, tuple) and value[0] in ("&&", "||") else text
     return f"{child(left)} {op} {child(right)}"
-
-
-def _tree_refs(tree):
-    if isinstance(tree, int):
-        yield tree
-    else:
-        yield from _tree_refs(tree[1])
-        yield from _tree_refs(tree[2])
 
 
 def _text_at(block, ptr):
@@ -638,7 +620,7 @@ class _Machine:
     def _if_target(self, tree, script, pc, yes, no):
         self.branch_count += 1
         value = self.engine._eval_tree(tree, self.state, self.assumptions)
-        if value is None and RUNTIME in _tree_refs(tree):
+        if value is None and RUNTIME in iter_refs(tree):
             # The day07 ending scripts read an external 0x8000[0]. Only
             # bypass the test if both arms play a movie and immediately
             # rejoin at exactly the same PC. Never invent a runtime value.
@@ -650,7 +632,7 @@ class _Machine:
                         U32.unpack_from(data["block"], jump + 1)[0] == join):
                     return join
         if value is None:
-            refs = sorted({_ref_formula(ref) for ref in _tree_refs(tree)})
+            refs = sorted({_ref_formula(ref) for ref in iter_refs(tree)})
             detail = {
                 "script": script, "pc": f"0x{pc:X}", "kind": "if",
                 "formula": _tree_formula(tree), "refs": refs,

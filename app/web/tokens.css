@@ -1,0 +1,9 @@
+/* Shared by both standalone pages and the exported status sheet. */
+:root{
+  --paper:#fbfaf7;--common-header:#f3f2ee;--common-edge:#d6d3cb;--white:#fff;
+  --s1:1px;--s2:2px;--s3:3px;--s4:4px;--s5:5px;--s6:6px;--s7:7px;--s8:8px;--s9:9px;--s10:10px;
+  --s11:11px;--s12:12px;--s13:13px;--s14:14px;--s15:15px;--s16:16px;--s17:17px;--s18:18px;--s19:19px;--s20:20px;
+  --s22:22px;--s24:24px;--s25:25px;--s30:30px;--s31:31px;--s34:34px;--s39:39px;--s48:48px;--s74:74px;
+  --r2:2px;--r4:4px;--r5:5px;--r6:6px;--r7:7px;--r8:8px;--r9:9px;--r10:10px;
+  --r11:11px;--r12:12px;--r13:13px;--r14:14px;--r15:15px;--r18:18px;--round:50%;
+}

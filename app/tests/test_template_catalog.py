@@ -8,7 +8,7 @@ import unittest
 from save_assistant import SaveError, Vault
 from template_catalog import TemplateCatalog
 from template_store import list_node_copies, read_copy
-from tests.test_state_replay import make_save
+from tests.save_fixtures import make_save
 
 KEY = bytes((n * 13 + 9) % 256 for n in range(8192))
 MAP = "1st/day01_mp1#0"

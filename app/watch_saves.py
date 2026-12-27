@@ -3,13 +3,12 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import struct
 import sys
 import time
 
 from build_guide import APP_DIR, OUT, ROOT, SAVES, prepare_guide
-from save_metadata import SIZE, parse_header
+from save_metadata import SIZE, SLOT, parse_header
 from story_index import PREVIEW_SCRIPT, match_records, publish, write_atomic
 
 SYSTEM_SIZE = 0x1AC60
@@ -64,7 +63,7 @@ def fingerprint(directory):
     # Enumerate explicitly so a missing/locked directory cannot look like no saves.
     result = {}
     for path in sorted(directory.iterdir()):
-        if path.name != "System.dat" and not re.fullmatch(r"Game_[0-9]{3}\.dat", path.name):
+        if path.name != "System.dat" and not SLOT.fullmatch(path.name):
             continue
         if path.is_symlink() or not path.is_file():
             raise ValueError(f"无法读取常规文件 {path.name}")

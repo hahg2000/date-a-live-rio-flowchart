@@ -12,6 +12,42 @@ const save = slot => ({
   preview:'选项', chapter:'6 月 27 日', method:'选项', confidence:'高', prm:{}
 });
 
+async function checkDirectory(page,records){
+  // #10 is deliberately newer than the selected #11. The dot and the
+  // selected slot must not change either the representative or the total.
+  const samples=[
+    [5,'01a'],[6,'01a'],[17,'01a'],[7,'TOUKA0'],[11,'01b'],[10,'01b'],[13,'ORIGAMI1'],[14,'ORIGAMI1']
+  ].map(([slot,event],order)=>{
+    const script='1st/day02_'+event;
+    return {...save(slot),script,nodeId:script+(['01b','TOUKA0'].includes(event)?'#scene':'#0'),
+      saved_at:'2026-01-01 10:00:0'+order,prm:{16:2}}
+  });
+  const rows=await page.evaluate(({samples,records})=>{
+    applyLocations(samples);
+    pinnedSlot=11;
+    renderList();
+    const rows=[...$('toc').querySelectorAll('button:has(.toc-slot)')].map(b=>{
+      const name=b.querySelector('.toc-title'),badge=b.querySelector('.toc-slot');
+      const t=name.getBoundingClientRect(),s=badge.getBoundingClientRect();
+      const dot=b.querySelector('.inferred-dot')?.getBoundingClientRect();
+      return [name.textContent,badge.textContent,badge.classList.contains('selected'),badge.title,
+        s.top>=t.bottom&&Math.abs(t.left-s.left)<1, s.left>=t.right&&s.top<t.bottom,
+        t.width>0&&name.scrollWidth<=name.clientWidth&&b.title.includes(name.textContent),
+        !!dot&&dot.top>=t.top&&dot.bottom<=t.bottom]
+    });
+    pinnedSlot=null;
+    applyLocations(records);
+    return rows
+  },{samples,records});
+  assert.deepEqual(rows.map(r=>r.slice(0,7)),[
+    ['加油对象','#17 等 3 个存档',false,'#17、#06、#05',true,false,true],
+    ['给十香加油后','#07',false,'',false,true,true],
+    ['加油后汇合','#10 等 2 个存档',true,'#10、#11\n当前存档 #11',true,false,true],
+    ['折纸 · 教学楼后','#14 等 2 个存档',false,'#14、#13',true,false,true]
+  ]);
+  assert(rows[0][7],'inference dot stays beside the title');
+}
+
 async function checkEvidence(page,records){
   const evidence=async(script,prm={},bits=[])=>page.evaluate(({script,prm,bits})=>{
     const flags_8100=Array.from({length:513},(_,i)=>Number(bits.includes(i)));
@@ -776,6 +812,7 @@ async function main(){
       assert.equal(await marker.getAttribute('data-slot'),String(slot))
     };
     await selected(2);
+    await checkDirectory(page,records);
     await checkEvidence(page,records);
     await checkHistory(page,records);
     await checkStages(page);

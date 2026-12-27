@@ -387,7 +387,7 @@ class Vault:
 
 def assistant_page(catalog):
     page = (WEB_DIR / "assistant.html").read_text(encoding="utf-8")
-    for name in ("assistant.css", "assistant.js"):
+    for name in ("tokens.css", "assistant.css", "assistant.js"):
         page = page.replace(f"/*{name}*/", (WEB_DIR / name).read_text(encoding="utf-8"))
     nodes = json.dumps(list(catalog.nodes.values()), ensure_ascii=False,
                        separators=(",", ":")).replace("<", r"\u003c")

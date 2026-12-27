@@ -12,10 +12,8 @@ from graphlib import TopologicalSorter
 from struct import unpack_from
 
 from early_rules import GATE_FIELDS, scan_early_references
-from state_replay import (
-    A2, COMPARE, ENTRY, LOCAL, PRM, SYSTEM, TEMP, ReplayError, _i32,
-)
-from stsc import U32
+from state_replay import ENTRY, ReplayError, _i32
+from stsc import A2, COMPARE, LOCAL, PRM, SYSTEM, TEMP, U32
 
 SCOPE_PREFIXES = ("1st/start", "1st/day01_", "1st/day02_", "1st/day03_")
 # [7] is mirrored in local [18] until the investigation overwrites it.

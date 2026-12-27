@@ -1,5 +1,11 @@
 """PC CHN STSC v7 instruction boundaries and condition trees."""
+import operator
 import struct
+
+TEMP, PRM, LOCAL, SYSTEM = 0xA0000000, 0xA1000000, 0x81000000, 0x82000000
+RUNTIME, A2 = 0x80000000, 0xA2000000
+COMPARE = {"==": operator.eq, "!=": operator.ne, "<=": operator.le,
+           "<": operator.lt, ">=": operator.ge, ">": operator.gt}
 
 # Parameter sizes in bytes (hex digits) for the PC version 7 instruction set.
 # Verified against DALTools 4d4766a, STSCInstructions.DALRR.cs. '-' is unknown.
@@ -52,6 +58,14 @@ def instructions(block):
 
 
 OPERATORS = ("==", "!=", "<=", "<", ">=", ">", "&&", "||")
+
+
+def iter_refs(tree):
+    if isinstance(tree, int):
+        yield tree
+    else:
+        yield from iter_refs(tree[1])
+        yield from iter_refs(tree[2])
 
 
 def parse_if(block, pos):

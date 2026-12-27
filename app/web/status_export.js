@@ -82,7 +82,7 @@ async function statusPng(sheet){
   svg.setAttribute('height',Math.ceil(height*scale));
   svg.setAttribute('viewBox','0 0 '+width+' '+height);
   frame.setAttribute('width',width);frame.setAttribute('height',height);
-  const style=el('style','',$('statusStyles').textContent);
+  const style=el('style','',$('guideTheme').textContent+$('statusStyles').textContent);
   sheet.prepend(style);frame.append(sheet);svg.append(frame);
   const image=new Image();
   image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(svg));

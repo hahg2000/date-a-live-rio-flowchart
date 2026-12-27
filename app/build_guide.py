@@ -10,7 +10,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from save_metadata import scan_metadata
-from stsc import instructions
+from stsc import PRM, instructions
 from story_history import annotate_history
 from story_index import PREVIEW_SCRIPT, add_story_nodes, annotate_endings, PreviewFeed, StoryIndex
 from transition_dag import build_transition_dag
@@ -116,7 +116,7 @@ def event_scores(path, block, menus):
         counter = 257 + int(second[1])
     else:
         return {}, None
-    add = b'\x17' + struct.pack('<I', 0xA1000000 + counter)
+    add = b'\x17' + struct.pack('<I', PRM + counter)
     starts = sorted((target, j, i) for j, menu in enumerate(menus)
                     for i, (target, _) in enumerate(menu))
     choices = {}
@@ -348,7 +348,7 @@ def prepare_guide():
                    stamp=datetime.now().strftime("%Y-%m-%d %H:%M"))
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     page = (WEB_DIR / "guide.template").read_text(encoding="utf-8")
-    for name in ("atlas.css", "atlas.js", "play.css", "play.js", "evidence.js", "early_infer.js",
+    for name in ("tokens.css", "atlas.css", "atlas.js", "play.css", "play.js", "evidence.js", "early_infer.js",
                  "trial_base.js", "trial.js", "views.js",
                  "locations.css", "locations.js", "save_list.js", "status.css", "status.js", "status_export.js", "live.js",
                  "checkpoints.js", "patch.js", "synthesize.js"):

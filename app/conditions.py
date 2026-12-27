@@ -1,24 +1,12 @@
 """Read STSC operands at instruction boundaries and test a save against story gates."""
 from collections import defaultdict
-import operator
 import struct
 
-from stsc import U32, instructions, parse_if
+from stsc import COMPARE, LOCAL, PRM, SYSTEM, TEMP, U32, instructions, iter_refs, parse_if
 
-TEMP, PRM, LOCAL, SYSTEM = 0xA0000000, 0xA1000000, 0x81000000, 0x82000000
 BANKS = {PRM: "prm", LOCAL: "flags_8100", SYSTEM: "flags_8200"}
 LABELS = {TEMP: "A0", PRM: "Prm", LOCAL: "0x8100", SYSTEM: "0x8200"}
-COMPARE = {"==": operator.eq, "!=": operator.ne, "<=": operator.le,
-           "<": operator.lt, ">=": operator.ge, ">": operator.gt}
 CAST = ("十香", "折纸", "四糸乃", "狂三", "琴里", "八舞", "美九")
-
-
-def leaves(tree):
-    if isinstance(tree, int):
-        yield tree
-    else:
-        yield from leaves(tree[1])
-        yield from leaves(tree[2])
 
 
 def operand(ref, row, scratch):
@@ -145,7 +133,7 @@ def rank_reason(i, flag, row, trace, trees):
         if tree is None:
             lines.append(f"@{pc:#x} switch Prm[28] = {ok}")
             continue
-        refs = list(leaves(tree))
+        refs = list(iter_refs(tree))
         if refs[0] == score:
             if PRM + 2 <= refs[1] <= PRM + 6:
                 other = CAST[refs[1] - PRM - 2]
@@ -199,7 +187,7 @@ class ScriptConditions:
             for pc, cmd, _ in instructions(block):
                 if cmd == 0x1D:
                     trees[pc] = parse_if(block, pc)
-                    values = leaves(trees[pc][0])
+                    values = iter_refs(trees[pc][0])
                 elif cmd in (0x12, 0x15, 0x17, 0x1E):
                     values = [U32.unpack_from(block, pc + 1)[0]]
                 elif cmd == 0x16:
@@ -231,7 +219,7 @@ class ScriptConditions:
         def test(key, name, script, pc):
             tree = self.trees[script][pc][0]
             ok = evaluate(tree, row)
-            refs = list(leaves(tree))
+            refs = list(iter_refs(tree))
             add(key, name, ok, formula(tree), f"{script} @ {pc:#x}", refs)
             if script.startswith("1st/"):
                 out[key]["why"] = " · ".join(reading(v, row) for v in refs if v & 0xFFFF0000 in BANKS)

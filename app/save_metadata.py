@@ -5,7 +5,8 @@ import struct
 
 
 SLOT = re.compile(r"Game_([0-9]{3})\.dat")
-SIZE = 8248
+SIZE = 0x2038
+FLAG_BITS = 756  # Logical capacity, separate from the script-specific high-water marks.
 HEADER = struct.Struct("<4sIIH2xHBBBBB")
 
 
