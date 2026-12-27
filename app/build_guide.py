@@ -324,10 +324,10 @@ def load_story():
     return story, nodes, mapping, memory, pck_sha
 
 
-def prepare_guide(*, portable=False, session=None):
+def build_guide_index():
+    """Derive the shareable guide data without opening any player's files."""
     story, nodes, mapping, memory, pck_sha = load_story()
     blocks = story.blocks
-    feed = PreviewFeed(ROOT, story)
     # Derive the transition table from this script pack. Never load/write a
     # path cache or enumerate the player's possible histories at build time.
     engine = ReplayEngine(blocks, nodes, [p["index"] for p in mapping["parameters"]])
@@ -342,10 +342,15 @@ def prepare_guide(*, portable=False, session=None):
         endings = analyze_endings({**blocks, "memory": memory}, nodes)
         _ENDING_CACHE[pck_sha + ":endings"] = endings
     params = {str(p["index"]): p["meaning"] for p in mapping["parameters"]}
-    # A distributable page must never embed even slot names or local timestamps.
-    files = [] if portable else list(scan_metadata(SAVES))
-    payload = dict(nodes=nodes, saves=files, params=params, previewScript=None if portable else PREVIEW_SCRIPT.as_posix(),
-                   transitionDag=transition_dag, roundGates=round_gates, endingRules=endings,
+    return dict(nodes=nodes, params=params, transitionDag=transition_dag,
+                roundGates=round_gates, endingRules=endings), story
+
+
+def render_guide(index, *, files=None, session=None):
+    # None means a standalone page. An empty list still enables local sync.
+    portable = files is None
+    payload = dict(**index, saves=[] if portable else files,
+                   previewScript=None if portable else PREVIEW_SCRIPT.as_posix(),
                    stamp=datetime.now().strftime("%Y-%m-%d %H:%M"))
     if session and not portable:
         payload["session"] = session
@@ -358,8 +363,14 @@ def prepare_guide(*, portable=False, session=None):
         local_service = name in ("live.js", "checkpoints.js", "patch.js", "synthesize.js")
         content = "" if portable and local_service else (WEB_DIR / name).read_text(encoding="utf-8")
         page = page.replace(f"/*{name}*/", content)
-    page = page.replace("/*DATA*/", encoded)
-    return page, nodes, files, feed
+    return page.replace("/*DATA*/", encoded)
+
+
+def prepare_guide(*, portable=False, session=None):
+    index, story = build_guide_index()
+    files = None if portable else list(scan_metadata(SAVES))
+    page = render_guide(index, files=files, session=session)
+    return page, index["nodes"], files or [], PreviewFeed(ROOT, story)
 
 
 def build_page():

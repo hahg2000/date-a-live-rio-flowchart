@@ -13,8 +13,9 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import desktop
+from build_guide import render_guide
 from live_server import LiveHandler
-from package_windows import bundled_files
+from package_windows import bundled_files, read_index
 from runtime_paths import GAME_NAME, SCRIPT, detect_game
 
 
@@ -42,6 +43,21 @@ class DesktopTests(unittest.TestCase):
         for name in ("guide.template", "assistant.html", "assistant.js", "tokens.css",
                      "live.js", "checkpoints.js", "patch.js", "synthesize.js"):
             self.assertIn(name, web)
+
+    def test_offline_index_needs_no_player_files(self):
+        with patch("build_guide.load_story", side_effect=AssertionError), \
+                patch("build_guide.scan_metadata", side_effect=AssertionError):
+            index = read_index()
+            page = render_guide(index, session="private-test-session")
+        self.assertEqual({n["game"] for n in index["nodes"]}, {1, 2, 3})
+        self.assertFalse(index["transitionDag"]["unsupported"])
+        self.assertIn('"saves":[]', page)
+        self.assertIn('"previewScript":null', page)
+        for token in ("private-test-session", "app/saves.js", "127.0.0.1:", "/*DATA*/", "/*atlas.js*/"):
+            self.assertNotIn(token, page)
+        with patch("package_windows.index_digest", return_value="modified"):
+            with self.assertRaisesRegex(ValueError, "--refresh-index"):
+                read_index()
 
     def test_packaged_service_requires_the_current_session(self):
         with ExitStack() as stack:

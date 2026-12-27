@@ -72,6 +72,20 @@ python -m venv output\exe-build\py314
 
 启动器从 Steam 注册表路径及 `steamapps/libraryfolders.vdf` 查找游戏，并读取 Windows 文档目录。手动选择的路径、预览与备份持久保存在 EXE 旁的「手册数据」目录，资源文件从打包运行时读取。启动器的实时服务要求本次生成的页面携带 `X-Live-Session`。重启后请从新窗口打开手册。独立命令行服务仍保留原有接口。
 
+### GitHub Actions 自动构建
+
+推送到 `main` 时，改动 `app/`、`docs/Windows使用说明.txt` 或 [构建工作流](../.github/workflows/build.yml) 会触发构建。也可以进入 [Actions → Build DALGuide](https://github.com/hahg2000/date-a-live-rio-flowchart/actions/workflows/build.yml)，选择 **Run workflow**。打开成功的运行记录，在 **Artifacts** 分别下载 `DALGuide-Offline.html` 和 `DALGuide-Windows-x64.zip`，保留 14 天。工作流只读仓库，不创建标签或 Release，无需配置 Secrets。
+
+Windows 托管机从 [公开索引](../app/portable_index.json) 读取节点、参数说明、转移表、周目门和结局规则，使用本次提交的模板、样式和脚本生成离线页。启动器沿用静态资源清单，运行时从玩家电脑读取剧本。构建不需要上传游戏、存档、掩码或数据库。云端运行启动器、存档助手、检查点和补丁的隔离测试，并检查 ZIP 完整性。依赖游戏的测试仍在本机运行。
+
+修改 `package_windows.py` 中 `INDEX_SOURCES` 列出的索引生成代码或参数映射后，在装有对应游戏的电脑执行以下命令，将更新后的 `app/portable_index.json` 和代码一同提交。生成器摘要不一致时构建会停止。仅改动前端无需刷新。
+
+```powershell
+python -B -X utf8 app/package_windows.py --refresh-index
+```
+
+在上面的 Windows 打包环境中运行 `python app/package_windows.py --from-index` 可复现云端构建，输出到 `output/ci/`，保留 `output/v版本号/` 的正式附件。
+
 ## 存档同步与定位
 
 同步、模板识别和 #017 生成需要已有的 `hadp_key_full.bin`。程序依次查找项目根目录、`app/` 和同级的 `date-a-live-kimi/`，校验后使用。只查看实时进度无需此文件。

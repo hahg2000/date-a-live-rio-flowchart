@@ -36,6 +36,7 @@ class SaveTests(unittest.TestCase):
             flags(bytes(0x0509), 0x508, 8, 0x568)
 
     def test_portable_guide_does_not_scan_or_publish_local_data(self):
+        from package_windows import read_index
         with patch("build_guide.scan_metadata", side_effect=AssertionError), \
                 patch.object(PreviewFeed, "refresh", side_effect=AssertionError):
             page, nodes, files, _ = prepare_guide(portable=True, session="private-session-example")
@@ -43,6 +44,9 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(files, [])
         self.assertIn('"saves":[]', page)
         self.assertIn('"previewScript":null', page)
+        payload, _ = json.JSONDecoder().raw_decode(page.partition("const data=")[2])
+        for field, value in read_index().items():
+            self.assertEqual(payload[field], value, field)
         for text in ("127.0.0.1:8765", "openSynthesizeDialog", '"slotNumber":', "app/saves.js",
                      "private-session-example"):
             self.assertNotIn(text, page)

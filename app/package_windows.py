@@ -1,6 +1,8 @@
 """Build both GitHub attachments from source, never from a player directory."""
+import argparse
 import hashlib
 from importlib.metadata import distribution
+import json
 from pathlib import Path
 import platform
 import re
@@ -8,9 +10,35 @@ import subprocess
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from build_guide import APP_DIR, ROOT, WEB_DIR, prepare_guide
+from build_guide import APP_DIR, ROOT, WEB_DIR, build_guide_index, render_guide
 from desktop import VERSION
 from story_index import write_atomic
+
+
+INDEX = APP_DIR / "portable_index.json"
+INDEX_SOURCES = (
+    "build_guide.py", "conditions.py", "early_rules.py", "ending_rules.py", "prm_map.json",
+    "round_gates.py", "save_metadata.py", "state_replay.py", "story_history.py",
+    "story_index.py", "stsc.py", "transition_dag.py",
+)
+
+
+def index_digest():
+    # Normalize checkout line endings. CSS, JS and templates are always read fresh.
+    digest = hashlib.sha256()
+    for name in INDEX_SOURCES:
+        digest.update((APP_DIR / name).read_text(encoding="utf-8").encode("utf-8"))
+    return digest.hexdigest()
+
+
+def read_index():
+    snapshot = json.loads(INDEX.read_text(encoding="utf-8"))
+    if snapshot["generator"] != index_digest():
+        raise ValueError("离线索引已过期，请在装有游戏的电脑运行 python app/package_windows.py --refresh-index")
+    index = snapshot["index"]
+    if set(index) != {"nodes", "params", "transitionDag", "roundGates", "endingRules"} or not index["nodes"]:
+        raise ValueError("离线索引字段异常，停止打包。")
+    return index
 
 
 def bundled_files():
@@ -25,16 +53,28 @@ def bundled_files():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--refresh-index", action="store_true", help="仅从本机中文版剧本更新公开离线索引")
+    mode.add_argument("--from-index", action="store_true", help="使用仓库索引构建至 output/ci，无需安装游戏")
+    args = parser.parse_args()
+    if args.refresh_index:
+        snapshot = dict(generator=index_digest(), index=build_guide_index()[0])
+        content = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+        write_atomic(INDEX, (content + "\n").encode("utf-8"))
+        print(f"已更新 {INDEX}，共 {len(snapshot['index']['nodes'])} 个节点。")
+        return
     if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64") or sys.maxsize < 2**32:
         sys.exit("请使用 Windows x64 和 64 位 Python 构建。")
     work = ROOT / "output/exe-build"
-    release = ROOT / "output" / ("v" + VERSION)
+    release = ROOT / "output" / ("ci" if args.from_index else "v" + VERSION)
     work.mkdir(parents=True, exist_ok=True)
     release.mkdir(parents=True, exist_ok=True)
     html = release / "DALGuide-Offline.html"
     archive = release / "DALGuide-Windows-x64.zip"
-    page = prepare_guide(portable=True)[0]
-    if '"saves":[]' not in page or '"previewScript":null' not in page or "127.0.0.1:" in page:
+    page = render_guide(read_index() if args.from_index else build_guide_index()[0])
+    if ('"saves":[]' not in page or '"previewScript":null' not in page or
+            any(text in page for text in ('"session":', "127.0.0.1:", "app/saves.js", '"slotNumber":'))):
         raise ValueError("离线版含本机数据或服务地址，停止打包。")
     write_atomic(html, page.encode("utf-8"))
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--noupx", "--onefile",

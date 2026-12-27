@@ -24,11 +24,10 @@
 
 | 想做什么 | 打开哪个文件 |
 | --- | --- |
-| 只更新这一次 | [更新并打开.cmd](更新并打开.cmd) |
 | 从空白或已有存档推演 | [路线推演.html](路线推演.html) |
 | 跟随游戏对话，或按推演生成 #017 | [启动实时服务.bat](启动实时服务.bat)，再打开手册 |
 | 批量整理模板、连续捕获或恢复副本 | [启动存档助手.cmd](启动存档助手.cmd)，可单独运行 |
 
 **浏览、同步、实时跟随和推演预览只读游戏存档。** 确认生成、回溯或手动改参会覆盖中转槽 #017。存档助手的「恢复到原槽位」会覆盖对应原槽。两种操作都会先备份。
 
-[使用说明](docs/使用说明.txt) · [技术说明与测试](docs/technical.md) · [存档反推验证](docs/early-inference.md) · [界面规范](docs/ui-spec.md)
+[使用说明](docs/使用说明.txt) · [技术说明与测试](docs/technical.md) · [Actions 自动构建](docs/technical.md#github-actions-自动构建) · [存档反推验证](docs/early-inference.md) · [界面规范](docs/ui-spec.md)
