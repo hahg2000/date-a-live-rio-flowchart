@@ -105,7 +105,7 @@ function synthRenderError(text,extra='',availableTemplates=[],needsTemplate=fals
   if(needsTemplate){
     const help=el('section','synth-template-help');
     help.append(el('b','','如何补充真实模板档？'),
-      el('p','','双击「启动存档助手.cmd」，用上方的节点 ID 搜索目标节点。'),
+      el('p','',(data.session?'在启动器中点击「启动存档助手」':'双击「启动存档助手.cmd」')+'，用上方的节点 ID 搜索目标节点。'),
       el('p','','在「选择已有存档」中选好来源，点「保存为节点模板」。也可以开启「连续捕获」，再到游戏中停在该节点，用 #017 以外的普通槽保存一次。'),
       el('p','','确认节点显示「已归档」后，回到这里重新检查。检查只会刷新预览。'),
       button('重新检查模板','',openSynthesizeDialog));
@@ -333,7 +333,7 @@ async function openSynthesizeDialog(){
     const missing=error.code==='template_missing';
     const mismatch=error.code==='template_script_mismatch';
     const message=missing?'当前节点还没有真实模板档。':mismatch?'已有模板的剧本与当前推演不匹配。':error.message;
-    const fallback=error.data?'':'请先双击「启动实时服务.bat」。离线时仍可使用路线推演。';
+    const fallback=error.data?'':'请先'+liveStartHint+'。离线时仍可使用路线推演。';
     synthRenderError(message||'推演预览失败',target||fallback,
       error.data?.available_templates||[],missing||mismatch);
     synthUpdateButtons();

@@ -1,5 +1,7 @@
 // A null pinned slot follows the latest save, independently of a frozen trial.
 let pinnedSlot=null, statusVisible=matchMedia('(min-width: 1250px)').matches;
+const live={enabled:false,row:null,state:'off',returnNode:null,signature:'',pending:null,
+  timer:null,request:null,epoch:0};
 const savedRow=()=>exportedPositions.find(r=>r.slot===pinnedSlot)||newestLocation;
 const activeSave=()=>view==='guide'&&live.row||savedRow();
 const saveGame=r=>Number(r?.script?.[0]);
@@ -121,7 +123,7 @@ const paramLabel=(r,i)=>i===16?slot16Label(r):data.params[i];
 function paramValue(i,value){
   if(value==null)return '—';
   const label=i===10?['未开始','6月26日','6月27日','6月28日','6月29日','6月30日','7月1日','7月2日'][value]:
-    (i===8||i===9)?['无',...firstCast,'凛祢'][value]:null;
+    (i===8||i===9)?['无',...scoreCast[1]][value]:null;
   return label?value+' · '+label:String(value)
 }
 
@@ -217,17 +219,18 @@ function selectStatus(r){
 }
 
 function renderStatus(){
+  if(portable)return;
   const r=activeSave(), body=$('statusBody'), menu=$('statusSlot');
   showStatus(statusVisible);
   if(menu.rowsSource!==exportedPositions){
     menu.rowsSource=exportedPositions;
     menu.replaceChildren(
-      new Option('最新存档（最新）'+(newestLocation?' · 存档 '+slotLabel(newestLocation):''),''),
+      new Option(newestLocation?'跟随最新 · 存档 '+slotLabel(newestLocation):'暂无存档',''),
       new Option('实时跟随游戏','live'),
       ...exportedPositions.map(s=>new Option('存档 '+slotLabel(s)+' · '+s.saved_at+
         (s===newestLocation?'（最新）':''),s.slot)));
     menu.options[0].title='自动跟随最新保存的存档。';
-    menu.options[1].title='先双击“启动实时服务.bat”，未连接时自动使用存档。'
+    menu.options[1].title='先'+liveStartHint+'，未连接时自动使用存档。'
   }
   menu.value=live.enabled?'live':pinnedSlot??'';
   const latest=!!r&&!r.live&&r===newestLocation;
@@ -238,7 +241,7 @@ function renderStatus(){
   updateLiveNotice();
   if(typeof updateCheckpointBar==='function')updateCheckpointBar();
   if(!r?.prm){
-    body.replaceChildren(el('p','muted','暂无存档数据。可启动实时服务并选择“实时跟随游戏”。'));
+    body.replaceChildren(el('p','muted','暂无存档数据。可以先浏览流程图，或在「路线推演」中从空白存档开始。'));
     delete body.dataset.version;
     return
   }
@@ -286,11 +289,10 @@ function renderStatus(){
   if(game===1||game===2){
     const scores=section(game===1?'角色路线分与事件计数':'角色路线分 / 结局分');
     const grid=el('div','save-scores');
-    const cast=game===1?[...firstCast,'凛祢']:secondCast;
-    cast.forEach((name,i)=>{
-      const key=(game===1?2:258)+i, tile=el('div','score-tile');
+    scoreCast[game].forEach((name,i)=>{
+      const key=scoreIndex(game,i), tile=el('div','score-tile');
       tile.style.setProperty('--tone',tones[actors.indexOf(name)]);
-      tile.append(el('span','',name),el('b','',game===1?prm[key]:prm[key]+' / '+prm[key+8]),
+      tile.append(el('span','',name),el('b','',game===1?paramValue(key,prm[key]):paramValue(key,prm[key])+' / '+paramValue(key+8,prm[key+8])),
         el('small','',key===7?'Prm[7] · 不计排名':game===1?'Prm['+key+']':'Prm['+key+'] / ['+(key+8)+']'));
       tile.title=paramLabel(r,key);grid.append(tile)
     });

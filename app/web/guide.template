@@ -136,15 +136,18 @@ footer button{font-size:12px}
       </div>
     </div>
     <div class="runbar" id="saveActions">
-        <label class="toggle" title="显示本机各档、系统事件和手动标记能确认的内容。绿虚线只代表所选存档。"><input type="checkbox" id="spoiler">隐藏未看过</label>
+        <label class="toggle" title="只显示本机各档、系统事件和手动标记能确认的内容，并隐藏选项的结局风险提示。绿虚线只代表所选存档。"><input type="checkbox" id="spoiler" checked>隐藏未看过</label>
         <button id="editSeen" aria-pressed="false" title="手动补记看过的地点或回答，仅保存在浏览器中">标记已看</button>
-        <button id="toggleStatus" aria-expanded="false" aria-controls="saveStatus" hidden>当前存档状态</button>
-        <button id="saveList">本机存档</button>
+        <div id="guideScores" class="scores" role="group" aria-label="当前存档角色分数"></div>
+        <div class="row" id="saveButtons">
+          <button id="toggleStatus" aria-expanded="false" aria-controls="saveStatus" hidden>当前存档状态</button>
+          <button id="saveList">本机存档</button>
+        </div>
     </div>
     <section id="trialPanel" class="trial" aria-label="本轮推演" hidden>
       <div class="row trial-controls">
         <b>本轮推演</b>
-        <div id="possible" aria-label="本轮角色分数"></div>
+        <div id="possible" class="scores" role="group" aria-label="本轮角色分数"></div>
         <label class="trial-base">基线<select id="trialBase" aria-label="推演基线"></select></label>
         <select id="round" aria-label="模拟周目"><option value="0">首轮</option><option value="1">后续 · 五人开放</option><option value="2">后续 · 含凛祢</option></select>
         <button id="explain">分数说明</button>
@@ -162,7 +165,7 @@ footer button{font-size:12px}
       <div id="world"></div>
     </div>
     <div class="chartfoot row between">
-      <div class="row keys"><span id="legend"></span><span class="badkey">◆ 独立 BE</span></div>
+      <div class="row keys"><span id="legend"></span><span class="badkey" id="riskLegend">◆ 独立 BE</span></div>
       <span id="charttip">拖动平移 · 滚轮上下移动 · Ctrl + 滚轮缩放</span>
     </div>
   </section>
@@ -255,11 +258,12 @@ footer button{font-size:12px}
 <script>
 "use strict";
 const data=/*DATA*/;
+const portable=data.previewScript===null;
 let view='guide';
 const $=id=>document.getElementById(id), nodes=data.nodes, lookup=new Map(nodes.map(n=>[n.id,n]));
-const titles=['','凛祢乌托邦','或守安装','凛绪轮回'], key='dal-guide-1';
+const titles=['','凛祢乌托邦','或守安装','凛绪轮回'], key=portable?'dal-guide-offline-1':'dal-guide-1';
 const saveName=/^Game_\d{3}\.dat$/i, initial='1st/start01#0';
-let current=initial, marks=new Set(), books=[], spoiler=false, onlyBooks=false, slots=data.saves, notes=new Map();
+let current=initial, marks=new Set(), books=[], spoiler=$('spoiler').defaultChecked, onlyBooks=false, slots=data.saves, notes=new Map();
 let tocAllMode='auto';
 let timer, asOf='生成于 '+data.stamp;
 function el(tag,cls='',text=''){
@@ -286,12 +290,19 @@ function restore(x,merge){
   const incoming=x.notes??[];
   if(!Array.isArray(incoming)||incoming.some(v=>!Array.isArray(v)||v.length!==2||
     typeof v[0]!=='string'||typeof v[1]!=='string'))throw Error();
-  if(!merge){marks.clear();notes.clear();books=[];current=lookup.has(x.current)?x.current:initial;spoiler=!!x.spoiler}
+  if(!merge){
+    marks.clear();notes.clear();books=[];current=lookup.has(x.current)?x.current:initial;
+    spoiler=typeof x.spoiler==='boolean'?x.spoiler:$('spoiler').defaultChecked
+  }
   for(const [id,note] of incoming)if(!notes.has(id))notes.set(id,note);
   for(const k of x.marks)marks.add(k);
   for(const b of validBooks)if(!books.some(v=>v.id===b.id&&v.name===b.name&&v.time===b.time))
     books.push({id:b.id,name:b.name,time:b.time,note:b.note.slice(0,48),
       savedAt:typeof b.savedAt==='string'&&/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(b.savedAt)?b.savedAt:null});
+}
+if(portable){
+  for(const id of ['saveButtons','openPatch','openSynthesize'])$(id).hidden=true;
+  $('storage').textContent='手动标记与推演记录保存在当前浏览器。'
 }
 try{const raw=localStorage.getItem(key);if(raw)restore(JSON.parse(raw),false)}
 catch{$('storage').textContent='未能读取旧记录，请保留导出副本。'}
@@ -333,8 +344,8 @@ function renderList(){
     if(!groups.has(n.chapter))groups.set(n.chapter,[]);
     groups.get(n.chapter).push(n);
   }
-  $('filter').hidden=trialMode;
-  $('query').placeholder=trialMode?'搜角色、地点或选项':'搜角色、地点、选项或备注';
+  $('filter').hidden=trialMode||portable;
+  $('query').placeholder=trialMode||portable?'搜角色、地点或选项':'搜角色、地点、选项或备注';
   $('filter').replaceChildren(...['全部','有存档'].map((label,i)=>button(label,onlyBooks===!!i?'current':'',()=>{
     onlyBooks=!!i;tocAllMode='auto';renderList()
   })));
@@ -405,6 +416,7 @@ function stamp(t){
 function render(){
   const rows=view==='guide'&&live.row?[...exportedPositions,live.row]:exportedPositions;
   revealed=spoiler&&view!=='trial'?collectHistory(rows,marks):null;
+  $('riskLegend').hidden=!!revealed;
   $('games').replaceChildren(...[1,2,3].map(i=>button(titles[i],selected().game===i?'current':'',()=>{
     if(i===selected().game)return;
     $('toc').replaceChildren();current=(view==='trial'&&trialBases[i]?.nodeId)||nodes.find(n=>n.game===i).id;
@@ -461,6 +473,6 @@ $('records').onchange=async e=>{
 /*views.js*/
 loadRun();
 switchView();
-startLocations();
+if(!portable)startLocations();
 </script>
 </html>

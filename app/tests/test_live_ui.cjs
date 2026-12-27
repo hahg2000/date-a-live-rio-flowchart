@@ -44,7 +44,17 @@ async function main(){
     const open=()=>page.goto(pathToFileURL(path.join(root,'约战流程图.html')).href);
     await open();
     await page.waitForSelector('.current-save');
+    const guide=page.locator('#guideScores .score');
+    const origami=guide.nth(1);
+    assert.equal(await guide.count(),6);
+    assert.match(await guide.last().getAttribute('title'),/Prm\[7\].*事件计数.*不计入/);
+    await origami.click();
+    assert.equal(await page.inputValue('#actor'),'折纸');
+    assert.equal(await origami.getAttribute('aria-pressed'),'true');
+    await origami.click();
+    assert.equal(await page.inputValue('#actor'),'');
     await page.selectOption('#statusSlot','1');
+    assert.match(await origami.getAttribute('title'),/存档 #01/);
     await page.fill('#saveNote','只属于 #01');
     await page.check('#spoiler');
     const records=()=>page.evaluate(()=>[snapshot(),runSnapshot(),localStorage.getItem(key)]);
@@ -65,6 +75,8 @@ async function main(){
     payload={...frames[1],code_off:frames[1].code_off+1};
     await page.waitForFunction(()=>live.row.prm[3]===1);
     assert.equal(await page.locator('.score-tile b').nth(1).innerText(),'1');
+    assert.equal(await origami.locator('b').innerText(),'1');
+    assert.match(await origami.getAttribute('title'),/实时/);
     assert.equal(await page.locator('[data-check="date1"]').getAttribute('aria-expanded'),'true');
     assert.equal(await page.locator('.current-save .pick.concealed').count(),1);
     assert.equal(await page.locator('.current-save .pick.inferred').count(),0);
@@ -94,6 +106,7 @@ async function main(){
     payload=null;
     await page.waitForFunction(()=>live.state==='disconnected');
     assert.equal(await page.locator('.save-position').getAttribute('data-slot'),'1');
+    assert.equal(await origami.locator('b').innerText(),String(saves[0].prm[3]));
     assert.equal(await page.inputValue('#saveNote'),'只属于 #01');
     assert.deepEqual(await records(),original);
     await page.selectOption('#statusSlot','2');
@@ -113,9 +126,24 @@ async function main(){
     payload={state:'disconnected'};
     await page.waitForFunction(()=>live.state==='disconnected');
     assert.equal(await page.locator('.current-save').count(),0);
+    assert.equal(await guide.count(),0);
     assert(await page.isDisabled('#saveStatusImage'));
     await page.selectOption('#statusSlot','');
     assert.equal(await page.evaluate(()=>live.enabled),false);
+    // Cold start with an empty feed must leave browsing and blank trials usable.
+    await page.reload();
+    await page.waitForFunction(()=>lastSnapshot&&exportedPositions.length===0);
+    assert.match(await page.innerText('#statusBody'),/暂无存档/);
+    assert.equal(await guide.count(),0);
+    assert(await page.isDisabled('#printStatus'));
+    await page.click('#saveList');
+    assert.match(await page.innerText('#saveSummary'),/暂无普通存档/);
+    await page.keyboard.press('Escape');
+    await page.click('[href="#trial"]');
+    await page.waitForSelector('#trialPanel');
+    assert.equal(await page.innerText('#trialBase option:checked'),'空白存档');
+    assert.equal(await page.locator('#possible .score').count(),6);
+    assert(await page.locator('#world .chosen .pick').first().isEnabled());
     assert.deepEqual(errors,[]);
     console.log('Live, idle, resume, fallback, saved records and trial isolation passed.');
   }finally{await browser.close()}

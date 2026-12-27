@@ -41,6 +41,36 @@ function roundLocksFromRow(row){
   if(Number(flags[28])!==1)locked['凛祢']='需先集齐五人好结局和 FLAG';
   return locked
 }
+function scoreButton(name,value,description,unavailable){
+  const actor=$('actor');
+  const tag=button(name,'score'+(unavailable?' off':''),()=>{
+    actor.value=actor.value===name?'':name;decorate()
+  });
+  tag.style.setProperty('--tone',tones[actors.indexOf(name)]);
+  if(value!=null)tag.append(el('b','',String(value)));
+  const rinneNote=name==='凛祢'?'Prm[7] 是事件计数，不计入 6/29 主线排名。置灰仅提示真结局线未解锁（0x8100[28]），与共通「给凛祢加油后」无关':'';
+  tag.title=[description,rinneNote,unavailable,'点击切换突出显示'+name].filter(Boolean).join(' · ');
+  tag.setAttribute('aria-pressed',String(actor.value===name));
+  return tag
+}
+
+function paintGuideScores(row){
+  const bar=$('guideScores'),game=plan.game;
+  bar.replaceChildren();
+  if(!row?.prm||saveGame(row)!==game)return;
+  const source=row.live?'实时状态':'存档 #'+slotLabel(row);
+  if(game===3){
+    bar.append(el('span','muted','结局计数 A '+paramValue(522,row.prm[522])+' · B '+paramValue(523,row.prm[523])));
+    return
+  }
+  const locks=game===1?roundLocksFromRow(row):null;
+  scoreCast[game].forEach((name,i)=>{
+    const key=scoreIndex(game,i),value=paramValue(key,row.prm[key]);
+    const ending=game===2?' · 结局分 '+paramValue(key+8,row.prm[key+8]):'';
+    const hint=source+' · '+(key===7?'事件计数':'路线分')+' '+value+'（Prm['+key+']）'+ending;
+    bar.append(scoreButton(name,value,hint,locks?.[name]))
+  })
+}
 function roundLockReason(n,optionIndex,locks){
   if(!locks||!n||n.game!==1)return '';
   if(n.map){
@@ -218,7 +248,8 @@ function paintMarks(evidence,row=activeSave()){
   if(edit.hidden)editingSeen=false;
   edit.setAttribute('aria-pressed',String(editingSeen));
   edit.textContent=editingSeen?'完成标记':'标记已看';
-  $('legend').textContent=editingSeen?'点地点或回答标记已看，再点取消':(trial?'✓ 本轮选择':revealed?'本机已看':'只读查看')+(label?'　● '+label:'');
+  const guideHint=!revealed?'只读查看':revealed.size?'本机已看':'取消「隐藏未看过」可查看全部选项';
+  $('legend').textContent=editingSeen?'点地点或回答标记已看，再点取消':(trial?'✓ 本轮选择':guideHint)+(label?'　● '+label:'');
   for(const card of world.querySelectorAll('.inlinebox')){
     const head=card.querySelector('.in-head');
     head.querySelector('.inferred-tag')?.remove();
@@ -231,7 +262,8 @@ function paintMarks(evidence,row=activeSave()){
       const n=lookup.get(node);
       const lockReason=roundLockReason(n,Number(option),roundLocks);
       const ambiguity=evidence.ambiguity?.get(node);
-      const titleOnly=!proof&&history?.titleOnly;
+      // A seen choice can reveal its text without giving away its ending.
+      const titleOnly=(!proof&&history?.titleOnly)||(revealed&&b.matches('.danger,.independent-be,.to-memory159'));
       const hidden=!canShow(node,option)&&!proof;
       if(!hidden)count++;
       if(proof)hits.push(displayText(lookup.get(node).items[option].text)+' · '+proof);
@@ -249,9 +281,9 @@ function paintMarks(evidence,row=activeSave()){
           ? '6/26–6/28 推导 · 该节点存在 '+ambiguity.options+' 种可选分支（共 '+ambiguity.paths+' 种可行组合），未唯一反推'
           : '6/26–6/28 推导 · 仅 '+ambiguity.visited+'/'+ambiguity.paths+' 种可行组合经过此节点，未唯一反推')
         : '';
-      const notes=[reason,lockReason,ambiguityText,b.dataset.note].filter(Boolean).join('\n');
+      const notes=[reason,lockReason,ambiguityText,revealed?'':b.dataset.note].filter(Boolean).join('\n');
       const name=hidden?b.dataset.unknown:titleOnly?displayText(n.items[option].text):directoryName(n)+' · '+b.dataset.label;
-      b.setAttribute('aria-label',[name,notes,action].filter(Boolean).join(' · '));
+      b.setAttribute('aria-label',[name,hidden?'':notes,action].filter(Boolean).join(' · '));
       b.title=hidden?name+' · '+action:[notes,(titleOnly?'':b.dataset.score||'')+action].filter(Boolean).join('\n')
     }
     const progress=head.querySelector('.map-progress');
@@ -310,7 +342,7 @@ function answerButton(n,i,placeLabel=''){
 // The overview and event cards repeat location names and some answers outside
 // the choice buttons. Filter those captions too, including their hover text.
 function paintCaption(p){
-  if(view==='trial')return;
+  if(view==='trial'&&p.inline)return;
   let {title,sub}=p;
   const cardIds=planNodeIds(p);
   const first=lookup.get(cardIds[0]);
@@ -332,7 +364,7 @@ function paintCaption(p){
       if(first?.scene)title=directoryName(first);
       sub=''
     }
-    if(p.walkthrough)sub=''
+    if(p.walkthrough||p.kind.includes('bad'))sub=''
   }
   if(p.caption)p.caption.textContent=displayText(title);
   if(p.subtitle){
@@ -340,8 +372,11 @@ function paintCaption(p){
     p.subtitle.hidden=!sub
   }
   if(!p.inline){
-    const names=cardIds.map(id=>lookup.get(id)).filter(Boolean).map(n=>n.chapter+' · '+directoryName(n));
-    p.originalTitle=names.join(' / ')+(p.el.classList.contains('risk')?' · 含独立 BE 选项':'');
+    const menus=cardIds.map(id=>lookup.get(id)).filter(Boolean);
+    const risk=!revealed&&!p.kind.includes('good')&&menus.some(n=>earlyEnds[stem(n)]);
+    p.el.classList.toggle('risk',risk);
+    const names=menus.map(n=>n.chapter+' · '+directoryName(n));
+    p.originalTitle=view==='trial'&&p.tip?p.tip:names.join(' / ')+(risk?' · 含独立 BE 选项':'');
     p.el.title=p.originalTitle;
     p.el.setAttribute('aria-label',[title,sub,p.originalTitle].filter(Boolean).join(' '))
   }

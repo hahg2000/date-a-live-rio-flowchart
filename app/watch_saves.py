@@ -9,22 +9,22 @@ import time
 
 from build_guide import APP_DIR, OUT, ROOT, SAVES, prepare_guide
 from save_metadata import SIZE, SLOT, parse_header
+from runtime_paths import KEY_DIRS, MISSING_KEY
 from story_index import PREVIEW_SCRIPT, match_records, publish, write_atomic
 
 SYSTEM_SIZE = 0x1AC60
 KEY_HASH = "353b318ca68984f3b0dc901cb659c39c968081528e586e2f528e9e0547a7c11b"
-ANALYSIS = ROOT.parent / "date-a-live-kimi"
 
 
 def load_key():
-    for directory in (ROOT, APP_DIR, ANALYSIS):
+    for directory in KEY_DIRS:
         path = directory / "hadp_key_full.bin"
         if path.is_file():
             key = path.read_bytes()
             if len(key) != 0x2000 or hashlib.sha256(key).hexdigest() != KEY_HASH:
                 raise ValueError(f"完整 HADP 掩码校验失败：{path}")
             return key
-    raise FileNotFoundError("请将已有的 hadp_key_full.bin 放在项目根目录或 app 目录")
+    raise FileNotFoundError(MISSING_KEY)
 
 
 def load_addresses(indices):
@@ -61,8 +61,12 @@ def text_at(data, start, end):
 
 def fingerprint(directory):
     # Enumerate explicitly so a missing/locked directory cannot look like no saves.
+    try:
+        paths = sorted(directory.iterdir())
+    except FileNotFoundError:
+        return None
     result = {}
-    for path in sorted(directory.iterdir()):
+    for path in paths:
         if path.name != "System.dat" and not SLOT.fullmatch(path.name):
             continue
         if path.is_symlink() or not path.is_file():
@@ -95,10 +99,15 @@ class SaveWatcher:
         self.feed = feed
         self.scan = feed.index.conditions
         self.addresses = load_addresses(self.scan.parameters)
-        self.key = load_key()
+        self.key = None
         self.previous = None
+        self.waiting = False
 
     def snapshot(self, files):
+        if not any(name != "System.dat" for name in files):
+            return []
+        if self.key is None:
+            self.key = load_key()
         shared = None
         if "System.dat" in files:
             data = decode((self.directory / "System.dat").read_bytes(), self.key, system=True)
@@ -116,9 +125,15 @@ class SaveWatcher:
 
     def refresh(self):
         files = fingerprint(self.directory)
-        if files == self.previous:
+        self.waiting = files is None
+        if self.waiting:
+            # Only bootstrap a fresh installation. A missing directory could
+            # also be a disconnected drive, so never overwrite a good export.
+            if self.feed.source.exists() or (self.feed.folder / PREVIEW_SCRIPT).exists():
+                return None
+        elif files == self.previous:
             return None
-        rows = self.snapshot(files)
+        rows = self.snapshot(files or {})
         records = match_records(self.feed.index, rows)
         if files != fingerprint(self.directory):
             raise ValueError("读取过程中存档发生变化")
@@ -144,17 +159,23 @@ def main():
     while True:
         try:
             records = watcher.refresh()
-            if records is not None:
+            if watcher.waiting:
+                message = "尚未找到存档目录，请核对路径或先在游戏内保存。已有快照会保留。"
+                if last_error != message:
+                    print(message, flush=True)
+                last_error = message
+            elif records is not None:
                 located = sum(bool(r["nodeId"]) for r in records)
                 print(f"{time.strftime('%H:%M:%S')}  定位 {located}/{len(records)}，"
                       f"已同步 saves.json、{PREVIEW_SCRIPT.as_posix()} 和核对表。", flush=True)
-                if "System.dat" not in watcher.previous:
+                if records and "System.dat" not in watcher.previous:
                     print("未找到 System.dat，系统旗标标记为未知。")
-                if args.open:
-                    write_atomic(OUT, page.encode("utf-8"))
-                    os.startfile(OUT)
-                    args.open = False
-            last_error = None
+            if args.open:
+                write_atomic(OUT, page.encode("utf-8"))
+                os.startfile(OUT)
+                args.open = False
+            if not watcher.waiting:
+                last_error = None
             if args.once:
                 return 0
         except (OSError, ValueError, struct.error) as error:

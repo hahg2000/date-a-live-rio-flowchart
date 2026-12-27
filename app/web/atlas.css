@@ -17,7 +17,8 @@
 .zoomset select{width:auto;max-width:160px;margin-right:var(--s8)}
 #scale{font:600 13px/1.6 Consolas,monospace;min-width:45px;text-align:center}
 #minus,#plus{font-size:17px;padding:var(--s2) var(--s8)}
-#stage{position:relative;flex:1;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:radial-gradient(var(--stage-dot) 1px,transparent 1px) 0 0/20px 20px,var(--stage-bg);outline-offset:-3px}
+#stage{position:relative;flex:1;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:radial-gradient(var(--stage-dot) 1px,transparent 1px) 0 0/20px 20px,var(--stage-bg);outline:none}
+#stage:focus-visible + .chartfoot #charttip{color:var(--blue);text-decoration:underline}
 #stage.dragging,#stage.dragging *{cursor:grabbing}
 #world{position:absolute;left:0;top:0;transform-origin:0 0;isolation:isolate}
 #world>svg{position:absolute;inset:0;pointer-events:none}

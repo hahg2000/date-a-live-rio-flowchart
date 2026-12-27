@@ -35,6 +35,43 @@ class SaveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             flags(bytes(0x0509), 0x508, 8, 0x568)
 
+    def test_portable_guide_does_not_scan_or_publish_local_data(self):
+        with patch("build_guide.scan_metadata", side_effect=AssertionError), \
+                patch.object(PreviewFeed, "refresh", side_effect=AssertionError):
+            page, nodes, files, _ = prepare_guide(portable=True, session="private-session-example")
+        self.assertTrue(nodes)
+        self.assertEqual(files, [])
+        self.assertIn('"saves":[]', page)
+        self.assertIn('"previewScript":null', page)
+        for text in ("127.0.0.1:8765", "openSynthesizeDialog", '"slotNumber":', "app/saves.js",
+                     "private-session-example"):
+            self.assertNotIn(text, page)
+
+    def test_first_launch_before_any_save(self):
+        with TemporaryDirectory(dir=ROOT) as tmp, patch("watch_saves.load_key", side_effect=AssertionError):
+            root = Path(tmp)
+            folder = root / "not-created"
+            watcher = SaveWatcher(folder, PreviewFeed(root, self.index))
+            self.assertEqual(watcher.refresh(), [])
+            self.assertTrue(watcher.waiting)
+            self.assertFalse(folder.exists())
+            self.assertEqual(watcher.feed.source.read_bytes(), b"[]")
+            script = root / "app/saves.js"
+            self.assertEqual(script.read_bytes(), b"window.SAVES_DATA = [];\n")
+            # A missing directory must never erase a previous good snapshot.
+            script.write_bytes(b"previous")
+            self.assertIsNone(watcher.refresh())
+            self.assertEqual(script.read_bytes(), b"previous")
+            folder.mkdir()
+            self.assertEqual(watcher.refresh(), [])
+            self.assertFalse(watcher.waiting)
+            self.assertIsNone(watcher.refresh())
+            with patch("watch_saves.fingerprint", return_value={"System.dat": (1, 20)}):
+                self.assertEqual(watcher.refresh(), [])
+            with patch("watch_saves.fingerprint", side_effect=PermissionError):
+                with self.assertRaises(PermissionError):
+                    watcher.refresh()
+
     def test_assistant_and_guide_are_separate_pages(self):
         from save_assistant import assistant_page
         from types import SimpleNamespace

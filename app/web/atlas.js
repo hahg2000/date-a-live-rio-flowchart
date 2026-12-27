@@ -26,6 +26,9 @@ const tones=actors.map(name=>themeColor('hero-'+name));
 const wires={be:themeColor('wire-be'),main:themeColor('wire-neutral'),mix:themeColor('wire-mix'),
   highlight:themeColor('proof-dot'),flow:themeColor('flow-bg')};
 const firstCast=actors.slice(0,5), secondCast=actors.slice(0,7);
+const scoreCast=[[],[...firstCast,'凛祢'],secondCast,[]];
+const chartCast=[[],scoreCast[1],[...secondCast,'或守'],[]];
+const scoreIndex=(game,i)=>(game===1?2:258)+i;
 const codes=['TOUKA','ORIGAMI','YOSHINO','KURUMI','KOTORI'];
 const id1=(s,j=0)=>'1st/'+s+'#'+j, id2=(s,j=0)=>'2nd/'+s+'#'+j, id3=(s,j=0)=>'3rd/'+s+'#'+j;
 const firstMap=(day,no)=>id1('day0'+day+'_mp'+no);
@@ -155,7 +158,7 @@ function firstAtlas(detail){
   let side;
   for(let d=1;d<=4;d++){
     const maps=[firstMap(d,1),firstMap(d,2)];
-    const who=d<=2?firstCast.concat('凛祢'):firstCast;
+    const who=d<=2?scoreCast[1]:firstCast;
     let intro;
     if(d===1)intro=detail?null:prev;
     if(d===2){
@@ -534,11 +537,15 @@ function decorate(){
     if(edge.routeBase)edge.routeBase.classList.toggle('on',derived);
     if(edge.routeFlow)edge.routeFlow.classList.toggle('on',derived)
   }
-  if(view==='trial'){clearCheckpointBadges();paintTrial();return}
+  if(view==='trial'){
+    if(!portable)clearCheckpointBadges();
+    paintTrial();return
+  }
+  paintGuideScores(activeSave());
   paintMarks(evidence);
   markCurrentSave();
   paintConditions();
-  paintCheckpoints()
+  if(!portable)paintCheckpoints()
 }
 function positionOf(id){
   if(!plan)return;
@@ -559,7 +566,7 @@ function drawAtlas(){
   const svg=document.createElementNS(svgNS,'svg');
   svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('aria-hidden','true');
   world.replaceChildren(svg);
-  const people=game===1?firstCast.concat('凛祢'):game===2?secondCast.concat('或守'):[];
+  const people=chartCast[game];
   $('actor').hidden=!people.length;
   $('actor').replaceChildren(new Option('所有角色',''),...people.map(s=>new Option('突出 · '+s,s)));
   $('actor').value=oldActor;
@@ -613,13 +620,7 @@ function drawAtlas(){
     if(kind.includes('role'))node.style.setProperty('--tone',tones[actors.indexOf(who)]);
     if(title)node.append(p.caption=el('span','',title));
     if(sub)node.append(p.subtitle=el('small','',sub));
-    if(navIds.length){
-      const risk=!kind.includes('good')&&navIds.some(id=>!!earlyEnds[stem(lookup.get(id))]);
-      if(risk)node.classList.add('risk');
-      node.title=navIds.map(id=>lookup.get(id).chapter+' · '+nodeName(lookup.get(id))).join(' / ')+(risk?' · 含独立 BE 选项':'');
-      node.setAttribute('aria-label',title+' '+sub+' '+node.title);
-      node.onfocus=()=>{if(node.matches(':focus-visible'))panTo(p,false)};
-    }
+    if(navIds.length)node.onfocus=()=>{if(node.matches(':focus-visible'))panTo(p,false)};
     if(p.tip){
       node.title=p.tip;
       node.setAttribute('aria-label',[title,sub,p.tip].filter(Boolean).join(' '))

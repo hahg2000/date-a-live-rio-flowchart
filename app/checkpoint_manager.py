@@ -12,17 +12,11 @@ import os
 from pathlib import Path
 import re
 import struct
-import sys
 import tempfile
 import threading
 import time
 
-APP_DIR = Path(__file__).resolve().parent
-ROOT = APP_DIR.parent
-if str(APP_DIR) not in sys.path:
-    sys.path.insert(0, str(APP_DIR))
-
-from build_guide import SAVES
+from build_guide import ROOT, SAVES
 from save_metadata import FLAG_BITS, HEADER, SIZE as SAVE_SIZE
 from template_store import default_vault_path
 from watch_saves import decode, flags, load_addresses, load_key, text_at

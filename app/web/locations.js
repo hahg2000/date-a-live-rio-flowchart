@@ -110,7 +110,7 @@ function loadOfflinePositions(){
     const tag=document.createElement('script');
     tag.src=data.previewScript+'?refresh='+Date.now();
     tag.onload=()=>{tag.remove();resolve({records:window.SAVES_DATA})};
-    tag.onerror=()=>{tag.remove();reject(Error('缺少 '+data.previewScript+'，请双击“更新并打开.cmd”。'))};
+    tag.onerror=()=>{tag.remove();reject(Error('缺少 '+data.previewScript+(data.session?'，请重启启动器。':'，请双击“更新并打开.cmd”。')))};
     document.head.append(tag)
   })
 }

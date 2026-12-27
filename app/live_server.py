@@ -14,17 +14,20 @@ and System.dat are never touched.
 """
 import argparse
 from bisect import bisect_right
+from contextlib import contextmanager
 from datetime import datetime
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
+import secrets
 import struct
 import sys
 from threading import Lock
 from urllib.parse import urlsplit
 
 from build_guide import APP_DIR, GAME, ROOT, SAVES, index_blocks, scripts, u32
+from runtime_paths import SCRIPT
 from live_probe import GameReader, IdleSignal, ProbeError
 from story_index import StoryIndex
 from stsc import instructions
@@ -47,7 +50,7 @@ class LiveIndex:
     """Use the same script pack, menu IDs and condition trees as the offline page."""
     def __init__(self):
         mapping = json.loads((APP_DIR / "prm_map.json").read_text(encoding="utf-8-sig"))
-        archive = (GAME / "Data/CHN/Script/Script.pck").read_bytes()
+        archive = (GAME / SCRIPT).read_bytes()
         if hashlib.sha256(archive).hexdigest() != mapping["metadata"]["pck_sha256"]:
             raise ValueError("Script.pck 与参数表不匹配")
         blocks = dict(scripts(archive, include_memory=True))
@@ -973,13 +976,15 @@ def undo_checkpoint_patch(manager):
 
 
 class LiveHandler(BaseHTTPRequestHandler):
+    timeout = 5
+
     def reply(self, status, data=b"", content_type="application/json; charset=utf-8"):
         self.send_response(status)
         if status != 204:
             self.send_header("Content-Type", content_type)
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Live-Session")
         self.send_header("Access-Control-Max-Age", "600")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
@@ -993,6 +998,16 @@ class LiveHandler(BaseHTTPRequestHandler):
     def route_path(self):
         return urlsplit(self.path).path
 
+    def authorized(self):
+        # The EXE and its generated local page share a fresh token per launch.
+        # Keep the standalone command-line server's existing file:// API.
+        session = getattr(self.server, "session", None)
+        if session is None or secrets.compare_digest(
+                self.headers.get("X-Live-Session", "").encode(), session.encode()):
+            return True
+        self.json_reply(403, {"ok": False, "error": "请从当前启动器重新打开流程图。"})
+        return False
+
     def do_OPTIONS(self):
         try:
             self.reply(204)
@@ -1001,6 +1016,8 @@ class LiveHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
+            if not self.authorized():
+                return
             path = self.route_path()
             if path == "/live":
                 data = self.server.monitor.poll()
@@ -1043,6 +1060,8 @@ class LiveHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            if not self.authorized():
+                return
             path = self.route_path()
             manager = getattr(self.server, "checkpoints", None)
             if manager is None and (path.startswith("/checkpoint/") or path.startswith("/patch/")):
@@ -1109,39 +1128,44 @@ def parse_args(argv=None):
     return parser.parse_args(argv)
 
 
-def main(argv=None):
-    args = parse_args(argv)
+@contextmanager
+def live_service(overrides=None, *, session=None):
     index = LiveIndex()
     reader = GameReader(index.indices)
-    overrides = {}
-    if args.transfer_slot_path is not None:
-        overrides["transfer_slot_path"] = args.transfer_slot_path
-    checkpoints = CheckpointManager(index, overrides=overrides)
-    replay = build_replay_engine(index, checkpoints)
     try:
         with ThreadingHTTPServer(ADDRESS, LiveHandler) as server:
+            server.session = session
+            if session:
+                server.daemon_threads = False
             server.monitor = LiveMonitor(index, reader)
-            server.checkpoints = checkpoints
-            server.replay = replay
-            print("只读实时服务 http://127.0.0.1:8765/live  ·  在手册右栏选择“实时跟随游戏”。", flush=True)
-            print("检查点回溯：http://127.0.0.1:8765/checkpoints  ·  仅写入中转槽 Game_016.dat（#017），不操作游戏。", flush=True)
-            print("测试档补丁：GET /patch/meta · POST /checkpoint/patch · POST /checkpoint/undo_patch（仅写 #017）。", flush=True)
-            print("路线推演补丁：POST /checkpoint/synthesize（dry_run=true 预览 / false 写入 #017）。", flush=True)
-            if getattr(replay, "system_warning", None):
-                print("System.dat 0x8200 参考：" + replay.system_warning, flush=True)
-            status = checkpoints.status()
-            if status["error"]:
-                print("检查点服务未就绪：" + status["error"], flush=True)
-            else:
-                print(f"中转槽 #{status['transfer_slot']} {status['transfer_slot_path']} · "
-                      f"已归档 {status['count']} 个。", flush=True)
-            print("仅限本机监听，允许跨来源读取游戏状态。按 Ctrl+C 停止。", flush=True)
-            try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                pass
+            server.checkpoints = CheckpointManager(index, overrides=overrides)
+            server.replay = build_replay_engine(index, server.checkpoints)
+            yield server
     finally:
         reader.close()
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    with live_service(vars(args)) as server:
+        checkpoints, replay = server.checkpoints, server.replay
+        print("只读实时服务 http://127.0.0.1:8765/live  ·  在手册右栏选择“实时跟随游戏”。", flush=True)
+        print("检查点回溯：http://127.0.0.1:8765/checkpoints  ·  仅写入中转槽 Game_016.dat（#017），不操作游戏。", flush=True)
+        print("测试档补丁：GET /patch/meta · POST /checkpoint/patch · POST /checkpoint/undo_patch（仅写 #017）。", flush=True)
+        print("路线推演补丁：POST /checkpoint/synthesize（dry_run=true 预览 / false 写入 #017）。", flush=True)
+        if getattr(replay, "system_warning", None):
+            print("System.dat 0x8200 参考：" + replay.system_warning, flush=True)
+        status = checkpoints.status()
+        if status["error"]:
+            print("检查点服务未就绪：" + status["error"], flush=True)
+        else:
+            print(f"中转槽 #{status['transfer_slot']} {status['transfer_slot_path']} · "
+                  f"已归档 {status['count']} 个。", flush=True)
+        print("仅限本机监听，允许跨来源读取游戏状态。按 Ctrl+C 停止。", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
 
 
 if __name__ == "__main__":

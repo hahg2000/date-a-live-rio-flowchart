@@ -10,11 +10,7 @@ function checkpointGame(cp){
 }
 function checkpointScores(cp){
   const prm=cp?.prm||{},game=checkpointGame(cp);
-  if(game===1){
-    const names=[...firstCast,'凛祢'],keys=[2,3,4,5,6,7];
-    return names.map((name,i)=>name+(prm[keys[i]]??'?')).join(' ')
-  }
-  if(game===2)return secondCast.map((name,i)=>name+(prm[258+i]??'?')).join(' ');
+  if(game===1||game===2)return scoreCast[game].map((name,i)=>name+(prm[scoreIndex(game,i)]??'?')).join(' ');
   if(game===3)return '结局计数 A'+(prm[522]??'?')+' B'+(prm[523]??'?');
   return '无角色分'
 }
@@ -63,7 +59,7 @@ async function checkpointRequest(path,options={}){
   try{
     const response=await fetch(checkpointApi+path,{
       method:options.method||'GET',
-      headers:options.body?{'Content-Type':'application/json'}:undefined,
+      headers:options.body?{...sessionHeaders,'Content-Type':'application/json'}:sessionHeaders,
       body:options.body?JSON.stringify(options.body):undefined,
       signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error'
     });
@@ -78,7 +74,7 @@ async function checkpointRequest(path,options={}){
     return data
   }catch(error){
     if(error.name==='AbortError')throw Error('检查点服务响应超时')
-    if(error instanceof TypeError)throw Error('检查点服务未连接，请双击「启动实时服务.bat」。')
+    if(error instanceof TypeError)throw Error('检查点服务未连接，请'+liveStartHint+'。')
     throw error
   }finally{clearTimeout(timeout)}
 }

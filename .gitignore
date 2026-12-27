@@ -35,6 +35,10 @@ saves.js
 存档*-状态*.pdf
 /output/
 /路线图/
+手册数据/
+/DALGuide.exe
+/DALGuide-Windows-x64.zip
+/DALGuide-Offline.html
 
 # Checkpoint archives, index and machine-local config
 /checkpoints/

@@ -2,14 +2,25 @@
 
 适用于 Steam 中文版《DATE A LIVE Rio Reincarnation》，覆盖《凛祢乌托邦》《或守安装》和《凛绪轮回》。可离线查分支、定位存档、试算路线，也能把存档状态保存为长图或 PDF。
 
-## 首次使用
+## 下载与使用
 
-准备 Windows、Python 3.10+ 和已安装的中文版游戏。在 [app/build_guide.py](app/build_guide.py) 核对游戏目录 `GAME` 和存档目录 `SAVES`。
+在 [GitHub Releases](https://github.com/hahg2000/date-a-live-rio-flowchart/releases/latest) 选择一个版本，均无需安装 Python。
+
+| 版本 | 打开方式 | 功能 |
+| --- | --- | --- |
+| [单文件离线版](https://github.com/hahg2000/date-a-live-rio-flowchart/releases/latest/download/DALGuide-Offline.html) | 双击 HTML | 查阅流程、手动标记、路线推演和记录导入导出 |
+| [Windows x64 完整版](https://github.com/hahg2000/date-a-live-rio-flowchart/releases/latest/download/DALGuide-Windows-x64.zip) | 解压到独立文件夹，运行 `DALGuide.exe` | 自动识别 Steam 中文版游戏，支持存档同步、实时跟随和独立存档助手 |
+
+首次打开默认隐藏未看过的选项，取消勾选即可查看全部。完整版需安装对应游戏。读取普通存档、管理模板和生成存档还需要在 EXE 旁放置已有的 `hadp_key_full.bin`，发布包不含此文件。实时跟随无需掩码。详见 [Windows 使用说明](docs/Windows使用说明.txt)。
+
+## 从源码运行
+
+从源码生成手册或同步存档，需准备 Windows、Python 3.10+ 和已安装的中文版游戏。在 [app/build_guide.py](app/build_guide.py) 核对游戏目录 `GAME` 和存档目录 `SAVES`。
 
 - **要同步存档**，把已有的 `hadp_key_full.bin` 放在项目根目录，双击 [同步并打开流程图.cmd](同步并打开流程图.cmd)，保持命令窗口开启。
-- **只看流程或试算路线**，按[离线初始化说明](docs/technical.md#离线初始化)生成网页，无需存档掩码。以后双击 `约战流程图.html` 即可。
+- **分享给其他玩家**，运行 `python app/build_guide.py --portable`，只发送 [离线版](docs/technical.md#离线初始化)生成的 `output/约战流程图-离线版.html`。普通版 HTML 含本机槽位和保存时间。
 
-## 常用入口
+### 源码版入口
 
 | 想做什么 | 打开哪个文件 |
 | --- | --- |

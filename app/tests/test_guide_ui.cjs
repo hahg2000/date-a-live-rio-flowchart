@@ -12,6 +12,63 @@ const save = slot => ({
   preview:'选项', chapter:'6 月 27 日', method:'选项', confidence:'高', prm:{}
 });
 
+async function checkSpoiler(page){
+  const toggle=page.locator('#spoiler');
+  assert(await toggle.isChecked());
+  await page.locator('#stage').click({position:{x:2,y:2}});
+  await page.keyboard.press('F11');
+  assert.deepEqual(await page.evaluate(()=>[document.activeElement.id,getComputedStyle(stage).outlineStyle]),['stage','none']);
+  await page.keyboard.press('Tab');
+  assert(await page.evaluate(()=>document.activeElement.matches('button:focus-visible')&&getComputedStyle(document.activeElement).outlineStyle!=='none'));
+
+  const concealed=await page.evaluate(()=>{
+    const style=b=>{
+      const s=getComputedStyle(b);
+      return [s.backgroundColor,s.borderColor,s.borderStyle,getComputedStyle(b.querySelector('.word')).visibility]
+    };
+    return ['.pick.concealed:not(.danger,.conflict)','.independent-be.concealed','.to-memory159.concealed']
+      .map(selector=>style(world.querySelector(selector)))
+  });
+  assert.equal(concealed[0][3],'hidden');
+  assert.deepEqual(concealed[1],concealed[0]);
+  assert.deepEqual(concealed[2],concealed[0]);
+  assert(await page.isHidden('#riskLegend'));
+  assert.equal(await page.locator('.pick[aria-label*="BE"],.pick[aria-label*="Memory 159"]').count(),0);
+  // A legacy record has no preference. Even previously seen answers get no ending hints.
+  await page.evaluate(()=>{
+    const old=snapshot();
+    delete old.spoiler;
+    for(const b of [world.querySelector('.independent-be'),world.querySelector('.to-memory159')])
+      old.marks.push(b.dataset.node+':'+b.dataset.option);
+    localStorage.setItem(key,JSON.stringify(old))
+  });
+  await page.reload();
+  assert(await toggle.isChecked());
+  for(const selector of ['.independent-be','.to-memory159']){
+    const answer=page.locator(selector).first();
+    assert(await answer.locator('.word').isVisible());
+    assert(await answer.locator('.effect').isHidden());
+    assert.doesNotMatch(await answer.getAttribute('title')+await answer.getAttribute('aria-label'),/BE|断线|坏结局|Memory 159/)
+  }
+  await page.click('#overview');
+  assert.equal(await page.locator('.flowbox.risk,[title*="含独立 BE"]').count(),0);
+  await page.evaluate(()=>marks.clear());
+  await toggle.uncheck();
+  assert(await page.locator('.flowbox.risk').count()>0);
+  await page.reload();
+  assert(!await toggle.isChecked());
+  assert(await page.isVisible('#riskLegend'));
+  assert(await page.locator('.independent-be .effect').first().isVisible());
+  // Re-enabling protection must not fade out the old red borders over several frames.
+  const instant=await page.evaluate(()=>{
+    $('spoiler').click();
+    const border=getComputedStyle(world.querySelector('.concealed:not(.danger,.conflict)')).borderColor;
+    return [...world.querySelectorAll('.danger.concealed:not(.conflict)')].every(b=>getComputedStyle(b).borderColor===border)
+  });
+  assert(instant);
+  await toggle.uncheck()
+}
+
 async function checkDirectory(page,records){
   // #10 is deliberately newer than the selected #11. The dot and the
   // selected slot must not change either the representative or the total.
@@ -615,6 +672,7 @@ async function checkHistory(page,records){
   assert.equal(await page.locator('.inferred,.picked').count(),0);
   await page.reload();
   await page.waitForSelector('.current-save');
+  assert(await page.isChecked('#spoiler'));
   assert(!await hidden(first)&&await hidden(other));
   await page.evaluate(id=>jumpOnAtlas(id),menu);
   await page.click('#editSeen');
@@ -812,6 +870,7 @@ async function main(){
       assert.equal(await marker.getAttribute('data-slot'),String(slot))
     };
     await selected(2);
+    await checkSpoiler(page);
     await checkDirectory(page,records);
     await checkEvidence(page,records);
     await checkHistory(page,records);

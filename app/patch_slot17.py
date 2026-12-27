@@ -37,8 +37,8 @@ import sys
 import tempfile
 
 from save_metadata import FLAG_BITS, HEADER, SIZE
+from runtime_paths import ROOT, KEY_DIRS, MISSING_KEY
 
-ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_DIR = ROOT / "checkpoints"
 CHECKPOINT_INDEX = ROOT / "checkpoints.json"
 PATCH_BACKUP_NAME = "_last_before_patch.dat"
@@ -185,11 +185,7 @@ def find_key(key_path=None):
     if key_path:
         candidates = [Path(key_path)]
     else:
-        candidates = [
-            ROOT / "hadp_key_full.bin",
-            ROOT / "app" / "hadp_key_full.bin",
-            ROOT.parent / "date-a-live-kimi" / "hadp_key_full.bin",
-        ]
+        candidates = [folder / "hadp_key_full.bin" for folder in KEY_DIRS]
     for path in candidates:
         if not path.is_file():
             continue
@@ -199,9 +195,7 @@ def find_key(key_path=None):
         if hashlib.sha256(key).hexdigest() != KEY_SHA256:
             raise PatchError(f"掩码 SHA-256 校验失败：{path}")
         return key, path.resolve()
-    raise PatchError(
-        "找不到 hadp_key_full.bin；请放在项目根目录、app/ 或 ../date-a-live-kimi/，"
-        "或用 --key 指定路径。")
+    raise PatchError(MISSING_KEY)
 
 
 def parse_header(data):

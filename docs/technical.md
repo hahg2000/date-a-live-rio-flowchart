@@ -37,7 +37,17 @@
 
 在 [build_guide.py](../app/build_guide.py) 中核对 `GAME` 和 `SAVES`。默认游戏目录为 `D:\Steam\steamapps\common\DATE A LIVE Rio Reincarnation`。程序读取 `GAME/Data/CHN/Script/Script.pck`，核对 [prm_map.json](../app/prm_map.json) 中的版本摘要。
 
-只查流程和试算路线时，可以在项目根目录打开 PowerShell，首次生成空预览。已有 `saves.json` 会保留。如果只有旧的 `app/saves.js`，请先备份，避免用空预览替换它。
+**生成单文件分享版**时，在项目根目录运行以下命令。
+
+```powershell
+python -B -X utf8 app/build_guide.py --portable
+```
+
+只发送 `output/约战流程图-离线版.html`。生成时使用本机中文版游戏的剧本索引，跳过存档扫描与快照发布。接收者双击即可查阅三部作品、手动标记、推演及导出或导入记录，无需 Python、游戏目录、掩码或本地服务。离线版不加载 `app/saves.js`，不打入实时服务、检查点、生成和改参脚本。它用独立的浏览器存储键保存记录。
+
+需要自己的存档分数、存档定位或实时联动时，使用源码版并在自己的电脑上同步。请勿分享普通版 HTML、个人快照、导出记录、掩码和备份库。
+
+**普通版**也可以在未开启监听时生成空预览。已有 `saves.json` 会保留。如果只有旧的 `app/saves.js`，请先备份，避免用空预览替换它。
 
 ```powershell
 if (-not (Test-Path -LiteralPath .\saves.json)) {
@@ -47,6 +57,20 @@ python -B -X utf8 app/build_guide.py --open
 ```
 
 [guide.template](../app/web/guide.template) 与脚本和样式会合并成一个 HTML。浏览器用相对路径加载 `app/saves.js`，可通过 `file://` 双击打开，无需 npm、CDN 或 Web 服务器。修改手册前端后重新生成 HTML。助手有独立页面，修改后重启助手即可。
+
+## 生成 Windows 发布附件
+
+在安装了 Steam 中文版游戏和带 Tk 的 Windows x64 Python 3.14 的电脑上，核对上面的游戏路径和 [desktop.py](../app/desktop.py) 中的版本号。以下命令均从项目根目录运行。
+
+```powershell
+python -m venv output\exe-build\py314
+.\output\exe-build\py314\Scripts\python.exe -m pip install pyinstaller==6.22.3
+.\output\exe-build\py314\Scripts\python.exe -B -X utf8 app\package_windows.py
+```
+
+[package_windows.py](../app/package_windows.py) 在 `output/v版本号/` 生成 `DALGuide-Offline.html` 与 `DALGuide-Windows-x64.zip`，并打印 SHA-256。仅将这两个文件作为 Release 附件。ZIP 内含单文件启动器、使用说明和运行时许可文本。构建器按模板引用清单收录静态资源，不复制整个工作区。发布前可将 ZIP 解压到临时文件夹，在「手册数据/paths.json」中将 `SAVES` 指定为隔离的空目录，再运行 `DALGuide.exe --prepare-only` 测试生成网页。
+
+启动器从 Steam 注册表路径及 `steamapps/libraryfolders.vdf` 查找游戏，并读取 Windows 文档目录。手动选择的路径、预览与备份持久保存在 EXE 旁的「手册数据」目录，资源文件从打包运行时读取。启动器的实时服务要求本次生成的页面携带 `X-Live-Session`。重启后请从新窗口打开手册。独立命令行服务仍保留原有接口。
 
 ## 存档同步与定位
 
@@ -58,6 +82,8 @@ python -B -X utf8 app/watch_saves.py --open
 ```
 
 第一条只导出一次。第二条生成并打开网页，之后每 1.5 秒检查普通存档和系统档的修改时间与文件大小。组合 `--once --open` 可单次更新并打开。持续监听时按 Ctrl+C 停止。
+
+第一次使用时，存档目录尚未创建、目录为空或只有 `System.dat` 都能打开手册。找不到目录时会提示核对路径，保留已有导出，且不会创建游戏目录。确认目录中没有普通存档时发布空列表。第一次出现普通存档时才加载并校验掩码。读取权限不足、存档不完整或掩码无效时保留上次快照。
 
 1. 读取 `Game_*.dat` 与可选的 `System.dat`，核对长度、文件头、槽号和保存时间。读取前后再检查文件是否变化。遇到不完整快照时，持续监听会保留上次结果并重试。
 2. `saves.json` 每项包含 `slot`、`file`、`saved_at`、`mtime_ms`、`script`、`preview`、`prm`、`flags_8100`、`flags_8200`。普通档的剧本和预览从 `0x1DF0` 与 `0x00C0` 读取。59 项参数按映射表读取。普通档旗标从 `0x11B0` 读取，系统旗标从系统档 `0x0508` 读取。按剧本实际最大引用 ID 校验边界。缺少系统档时，系统旗标为未知。
@@ -114,7 +140,7 @@ python -B -X utf8 app/watch_saves.py --open
 
 ### 独立模板库
 
-助手直接索引中文剧本和普通存档，使用独立的 [assistant.html](../app/web/assistant.html)，不编译反推表，不更新手册快照。页面通过同源 `POST /saves` 请求服务。服务器检查 Host、Origin 和 `X-Guide-Session` 会话令牌。
+助手直接索引中文剧本和普通存档，使用独立的 [assistant.html](../app/web/assistant.html)，不编译反推表，不更新手册快照。页面通过同源 `POST /saves` 请求服务。服务器检查 Host、Origin 和 `X-Live-Session` 会话令牌。
 
 - `status` 返回本机槽位、副本、旧检查点及捕获状态。菜单或地图按节点去重计算覆盖率。剧情副本不占决策节点名额。
 - `archive` 归档指定版本。`batch` 在同一事务内重读并逐一核对，任一来源已变化就回滚。相同节点的相同内容自动去重。

@@ -12,18 +12,18 @@ from pathlib import Path
 from save_metadata import scan_metadata
 from stsc import PRM, instructions
 from story_history import annotate_history
-from story_index import PREVIEW_SCRIPT, add_story_nodes, annotate_endings, PreviewFeed, StoryIndex
+from story_index import PREVIEW_SCRIPT, add_story_nodes, annotate_endings, PreviewFeed, StoryIndex, write_atomic
 from transition_dag import build_transition_dag
 from ending_rules import analyze_endings
 from round_gates import analyze_round_gates
 from state_replay import ReplayEngine
+from runtime_paths import APP_DIR, ROOT, FROZEN, SCRIPT, detect_game, detect_saves
 
-APP_DIR = Path(__file__).resolve().parent
-ROOT = APP_DIR.parent
 WEB_DIR = APP_DIR / "web"
-GAME = Path(r"D:\Steam\steamapps\common\DATE A LIVE Rio Reincarnation")
-SAVES = Path.home() / "Documents/Idea Factory/DATE A LIVE  RIO-REINCARNATION"
+GAME = detect_game() if FROZEN else Path(r"D:\Steam\steamapps\common\DATE A LIVE Rio Reincarnation")
+SAVES = detect_saves() if FROZEN else Path.home() / "Documents/Idea Factory/DATE A LIVE  RIO-REINCARNATION"
 OUT = ROOT / "约战流程图.html"
+PORTABLE_OUT = ROOT / "output" / "约战流程图-离线版.html"
 NAMES = ["十香", "折纸", "四糸乃", "狂三", "琴里", "八舞", "美九", "或守", "或守"]
 ACTORS = dict(zip(("TOUKA", "ORIGAMI", "YOSHINO", "KURUMI", "KOTORI", "RINNE"),
                   NAMES[:5] + ["凛祢"]))
@@ -311,7 +311,7 @@ _ENDING_CACHE = {}
 
 def load_story():
     """Shared, version-checked script index. No HTML, DAG or save exports."""
-    archive = (GAME / "Data/CHN/Script/Script.pck").read_bytes()
+    archive = (GAME / SCRIPT).read_bytes()
     mapping = json.loads((APP_DIR / "prm_map.json").read_text(encoding="utf-8-sig"))
     pck_sha = hashlib.sha256(archive).hexdigest()
     if pck_sha != mapping["metadata"]["pck_sha256"]:
@@ -324,7 +324,7 @@ def load_story():
     return story, nodes, mapping, memory, pck_sha
 
 
-def prepare_guide():
+def prepare_guide(*, portable=False, session=None):
     story, nodes, mapping, memory, pck_sha = load_story()
     blocks = story.blocks
     feed = PreviewFeed(ROOT, story)
@@ -342,17 +342,22 @@ def prepare_guide():
         endings = analyze_endings({**blocks, "memory": memory}, nodes)
         _ENDING_CACHE[pck_sha + ":endings"] = endings
     params = {str(p["index"]): p["meaning"] for p in mapping["parameters"]}
-    files = list(scan_metadata(SAVES))
-    payload = dict(nodes=nodes, saves=files, params=params, previewScript=PREVIEW_SCRIPT.as_posix(),
+    # A distributable page must never embed even slot names or local timestamps.
+    files = [] if portable else list(scan_metadata(SAVES))
+    payload = dict(nodes=nodes, saves=files, params=params, previewScript=None if portable else PREVIEW_SCRIPT.as_posix(),
                    transitionDag=transition_dag, roundGates=round_gates, endingRules=endings,
                    stamp=datetime.now().strftime("%Y-%m-%d %H:%M"))
+    if session and not portable:
+        payload["session"] = session
     encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("<", r"\u003c")
     page = (WEB_DIR / "guide.template").read_text(encoding="utf-8")
     for name in ("tokens.css", "atlas.css", "atlas.js", "play.css", "play.js", "evidence.js", "early_infer.js",
                  "trial_base.js", "trial.js", "views.js",
                  "locations.css", "locations.js", "save_list.js", "status.css", "status.js", "status_export.js", "live.js",
                  "checkpoints.js", "patch.js", "synthesize.js"):
-        page = page.replace(f"/*{name}*/", (WEB_DIR / name).read_text(encoding="utf-8"))
+        local_service = name in ("live.js", "checkpoints.js", "patch.js", "synthesize.js")
+        content = "" if portable and local_service else (WEB_DIR / name).read_text(encoding="utf-8")
+        page = page.replace(f"/*{name}*/", content)
     page = page.replace("/*DATA*/", encoded)
     return page, nodes, files, feed
 
@@ -374,6 +379,14 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--portable" in sys.argv:
+        page = prepare_guide(portable=True)[0]
+        PORTABLE_OUT.parent.mkdir(exist_ok=True)
+        write_atomic(PORTABLE_OUT, page.encode("utf-8"))
+        print(f"已生成单文件离线手册，不含本机存档信息。{PORTABLE_OUT}")
+        if "--open" in sys.argv:
+            os.startfile(PORTABLE_OUT)
+        sys.exit(0)
     feed = main()
     if "--open" in sys.argv:
         os.startfile(OUT)

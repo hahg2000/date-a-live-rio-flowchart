@@ -1,8 +1,8 @@
 // Session-only overlay. A poll never adds a slot, persists a bookmark or
 // changes the save used for fallback. The default page makes no HTTP calls.
-const live={enabled:false,row:null,state:'off',returnNode:null,signature:'',pending:null,
-  timer:null,request:null,epoch:0};
 const liveUrl='http://127.0.0.1:8765/live';
+const sessionHeaders=data.session?{'X-Live-Session':data.session}:{};
+const liveStartHint=data.session?'在启动器中点击「启动实时服务」':'双击「启动实时服务.bat」';
 const hexOffset=n=>'0x'+n.toString(16).toUpperCase();
 const liveOffset=r=>r.updated_at.slice(11,19)+' · code_off '+hexOffset(r.code_off);
 
@@ -15,7 +15,7 @@ function updateLiveNotice(){
     active:'实时跟随中 · 仅读取游戏状态'
   }[live.state]||'';
   notice.hidden=!live.enabled;
-  notice.title='双击“启动实时服务.bat”开启服务。选择普通存档即可停止跟随。';
+  notice.title=liveStartHint+'。选择普通存档即可停止跟随。';
   if(notice.textContent!==message)notice.textContent=message
 }
 
@@ -106,7 +106,7 @@ async function pollLive(epoch){
   const timeout=setTimeout(()=>controller.abort(),1500);
   let payload=null;
   try{
-    const response=await fetch(liveUrl,{signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error'});
+    const response=await fetch(liveUrl,{headers:sessionHeaders,signal:controller.signal,cache:'no-store',credentials:'omit',redirect:'error'});
     if(response.ok)payload=await response.json()
   }catch{/* Missing service, browser permission or game exit: stay on saves. */}
   finally{clearTimeout(timeout)}

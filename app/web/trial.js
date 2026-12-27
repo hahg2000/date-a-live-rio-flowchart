@@ -1,6 +1,6 @@
 // Baseline can be the initial state or an existing save; every route node
 // above or below it remains editable.
-const trialKey='dal-trial-v1';
+const trialKey=portable?'dal-trial-offline-v1':'dal-trial-v1';
 const firstSlots=[1,2,3].flatMap(d=>[firstMap(d,1),firstMap(d,2)]);
 const answers=new Map(),sidePicks=new Set();
 let round=0,lastAction='';
@@ -169,7 +169,7 @@ function oldSlotContribution(slot){
 }
 function scoring(slots,cast){
   const g=lookup.get(slots[0]).game, base=trialBases[g], state=baseStates[g];
-  const points=Object.fromEntries(cast.map((a,i)=>[a,base?.prm[(g===1?2:258)+i]??0]));
+  const points=Object.fromEntries(cast.map((a,i)=>[a,base?.prm[scoreIndex(g,i)]??0]));
   if(g===1)points['凛祢']=base?.prm[7]??0;
   let complete=0,unresolved=0;
   for(const slot of slots){
@@ -443,22 +443,13 @@ function paintTrial(){
   $('round').disabled=!!base;
   $('round').title=base?'周目按基点的槽内旗标确定':'切换周目将清空本轮选择';
   $('possible').replaceChildren();
-  const names=g===1?firstCast.concat('凛祢'):g===2?secondCast.concat('或守'):[];
-  for(const name of names){
+  for(const [i,name] of chartCast[g].entries()){
     const unavailable=run.blocked[name]||run.end?.text;
     const value=run.points[name];
-    const tag=button(name,'score'+(unavailable?' off':''),()=>{
-      $('actor').value=$('actor').value===name?'':name;decorate()
-    });
-    tag.style.setProperty('--tone',tones[actors.indexOf(name)]);
-    if(Number.isFinite(value))tag.append(el('b','',String(value)));
-    const initial=base?.prm[(g===1?2:258)+names.indexOf(name)];
+    const initial=base?.prm[scoreIndex(g,i)];
     const delta=value-initial;
     const score=Number.isFinite(delta)?'基线 '+initial+' 分，本轮 '+(delta>0?'+':'')+delta+' 分':'';
-    const rinneNote=name==='凛祢'?'凛祢分＝Prm[7] 事件计数，不计入 6/29 主线排名；置灰仅提示真结局线未解锁（0x8100[28]），与共通「给凛祢加油后」无关':'';
-    tag.title=[score,rinneNote,unavailable||'点此突出显示'+name].filter(Boolean).join(' · ');
-    tag.setAttribute('aria-pressed',String($('actor').value===name));
-    $('possible').append(tag)
+    $('possible').append(scoreButton(name,value,score,unavailable))
   }
   const count=[...answers.keys()].filter(id=>lookup.get(id).game===g).length+[...sidePicks].filter(k=>sideGame(k)===g).length;
   $('restart').disabled=count===0;

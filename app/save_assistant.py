@@ -1,5 +1,5 @@
 """Standalone loopback template library. Capture only after explicit opt-in."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import ctypes
 from ctypes import wintypes
@@ -399,6 +399,8 @@ def make_server(vault, page, port=PORT, switcher=None):
     html = page.replace("/*local-session*/null", json.dumps(token)).encode()
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = 5
+
         def log_message(self, *args):
             pass
 
@@ -442,27 +444,34 @@ def make_server(vault, page, port=PORT, switcher=None):
     return server
 
 
-def main():
+@contextmanager
+def assistant_service(directory=SAVES):
     catalog = TemplateCatalog()
     page = assistant_page(catalog)
-    vault = Vault(SAVES, default_vault_path(ROOT), catalog.nodes, catalog=catalog)
+    vault = Vault(directory, default_vault_path(ROOT), catalog.nodes, catalog=catalog)
     url = f"http://127.0.0.1:{PORT}/"
     switcher = WindowSwitch(url)
     with make_server(vault, page, switcher=switcher) as server:
-        print("存档助手只在本机运行。保持此窗口打开，结束时关闭它。")
-        print("按 F10 在游戏和模板管理页之间切换。关闭此窗口会停止连续捕获。")
-        print("若浏览器未打开，请访问", url)
+        server.daemon_threads = False
         switcher.start()
         stop = Event()
         worker = Thread(target=vault.monitor, args=(stop,), daemon=True)
         worker.start()
         try:
-            Timer(0.3, open_guide, args=[url]).start()
-            server.serve_forever()
+            yield server, url
         finally:
             stop.set()
             worker.join()
             switcher.stop()
+
+
+def main():
+    with assistant_service() as (server, url):
+        print("存档助手只在本机运行。保持此窗口打开，结束时关闭它。")
+        print("按 F10 在游戏和模板管理页之间切换。关闭此窗口会停止连续捕获。")
+        print("若浏览器未打开，请访问", url)
+        Timer(0.3, open_guide, args=[url]).start()
+        server.serve_forever()
 
 
 if __name__ == "__main__":
