@@ -9,17 +9,31 @@ import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import desktop
 from build_guide import render_guide
 from live_server import LiveHandler
-from package_windows import bundled_files, read_index
+from package_windows import bundled_files, read_index, tcl_tk_license
 from runtime_paths import GAME_NAME, SCRIPT, detect_game
 
 
 class DesktopTests(unittest.TestCase):
+    def test_tk_license_layouts(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "DLLs").mkdir()
+            for dll, name in (("tcl90.dll", "tcl"), ("tcl9tk90.dll", "tk")):
+                with ZipFile(root / "DLLs" / dll, "w") as archive:
+                    archive.writestr(f"{name}_library/license.terms", name)
+            self.assertEqual(tcl_tk_license(root), b"tcl\r\n\r\ntk")
+            notice = root / "tcl/tk8.6/license.terms"
+            notice.parent.mkdir(parents=True)
+            notice.write_bytes(b"on disk")
+            self.assertEqual(tcl_tk_license(root), b"on disk")
+
     def test_secondary_steam_library_and_unicode_folder(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

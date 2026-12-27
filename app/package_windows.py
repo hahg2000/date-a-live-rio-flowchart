@@ -52,13 +52,26 @@ def bundled_files():
         yield WEB_DIR / name, "app/web"
 
 
+def tcl_tk_license(python):
+    # Windows CPython ships Tk 8 scripts on disk. Tcl/Tk 9 embeds two
+    # distinct notices with the scripts in the DLLs' ZIP files.
+    for path in (python / "tcl").glob("tk*/license.terms"):
+        return path.read_bytes()
+    notices = []
+    for name, pattern in (("tcl", "tcl[0-9][0-9].dll"), ("tk", "tcl[0-9]tk[0-9][0-9].dll")):
+        dll, = (python / "DLLs").glob(pattern)
+        with ZipFile(dll) as archive:
+            notices.append(archive.read(f"{name}_library/license.terms"))
+    return b"\r\n\r\n".join(notices)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--refresh-index", action="store_true", help="仅从本机中文版剧本更新公开离线索引")
     mode.add_argument("--from-index", action="store_true", help="使用仓库索引构建至 output/ci，无需安装游戏")
-    args = parser.parse_args()
-    if args.refresh_index:
+    options = parser.parse_args()
+    if options.refresh_index:
         snapshot = dict(generator=index_digest(), index=build_guide_index()[0])
         content = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
         write_atomic(INDEX, (content + "\n").encode("utf-8"))
@@ -67,12 +80,12 @@ def main():
     if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64") or sys.maxsize < 2**32:
         sys.exit("请使用 Windows x64 和 64 位 Python 构建。")
     work = ROOT / "output/exe-build"
-    release = ROOT / "output" / ("ci" if args.from_index else "v" + VERSION)
+    release = ROOT / "output" / ("ci" if options.from_index else "v" + VERSION)
     work.mkdir(parents=True, exist_ok=True)
     release.mkdir(parents=True, exist_ok=True)
     html = release / "DALGuide-Offline.html"
     archive = release / "DALGuide-Windows-x64.zip"
-    page = render_guide(read_index() if args.from_index else build_guide_index()[0])
+    page = render_guide(read_index() if options.from_index else build_guide_index()[0])
     if ('"saves":[]' not in page or '"previewScript":null' not in page or
             any(text in page for text in ('"session":', "127.0.0.1:", "app/saves.js", '"slotNumber":'))):
         raise ValueError("离线版含本机数据或服务地址，停止打包。")
@@ -90,7 +103,7 @@ def main():
         z.write(work / "dist/DALGuide.exe", "DALGuide.exe")
         z.write(ROOT / "docs/Windows使用说明.txt", "使用说明.txt")
         z.write(python / "LICENSE.txt", "licenses/Python.txt")
-        z.write(python / "tcl/tk8.6/license.terms", "licenses/Tcl-Tk.txt")
+        z.writestr("licenses/Tcl-Tk.txt", tcl_tk_license(python))
         z.write(dist.locate_file(license_file), "licenses/PyInstaller.txt")
     for output in (html, archive):
         print(output.name, output.stat().st_size, hashlib.sha256(output.read_bytes()).hexdigest())
