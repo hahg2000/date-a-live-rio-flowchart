@@ -8,7 +8,6 @@ import sys
 import time
 from collections import defaultdict
 from datetime import datetime
-from pathlib import Path
 from save_metadata import scan_metadata
 from stsc import PRM, instructions
 from story_history import annotate_history
@@ -17,13 +16,15 @@ from transition_dag import build_transition_dag
 from ending_rules import analyze_endings
 from round_gates import analyze_round_gates
 from state_replay import ReplayEngine
-from runtime_paths import APP_DIR, ROOT, FROZEN, SCRIPT, detect_game, detect_saves
+from runtime_paths import (APP_DIR, ROOT, FROZEN, ScriptUnavailable, detect_saves,
+                           read_paths, read_script, script_path)
 
 WEB_DIR = APP_DIR / "web"
-GAME = detect_game() if FROZEN else Path(r"D:\Steam\steamapps\common\DATE A LIVE Rio Reincarnation")
-SAVES = detect_saves() if FROZEN else Path.home() / "Documents/Idea Factory/DATE A LIVE  RIO-REINCARNATION"
+PATHS = read_paths()
+SAVES = PATHS.get("SAVES") or detect_saves()
+SCRIPT_FILE = script_path(PATHS)
 OUT = ROOT / "约战流程图.html"
-PORTABLE_OUT = ROOT / "output" / "约战流程图-离线版.html"
+PORTABLE_OUT = (ROOT if FROZEN else ROOT / "output") / "约战流程图-离线版.html"
 NAMES = ["十香", "折纸", "四糸乃", "狂三", "琴里", "八舞", "美九", "或守", "或守"]
 ACTORS = dict(zip(("TOUKA", "ORIGAMI", "YOSHINO", "KURUMI", "KOTORI", "RINNE"),
                   NAMES[:5] + ["凛祢"]))
@@ -311,11 +312,8 @@ _ENDING_CACHE = {}
 
 def load_story():
     """Shared, version-checked script index. No HTML, DAG or save exports."""
-    archive = (GAME / SCRIPT).read_bytes()
-    mapping = json.loads((APP_DIR / "prm_map.json").read_text(encoding="utf-8-sig"))
-    pck_sha = hashlib.sha256(archive).hexdigest()
-    if pck_sha != mapping["metadata"]["pck_sha256"]:
-        raise ValueError("Script.pck 与 prm_map.json 版本不符，请重新核对条件位置")
+    archive, mapping = read_script(SCRIPT_FILE)
+    pck_sha = mapping["metadata"]["pck_sha256"]
     blocks = dict(scripts(archive, include_memory=True))
     nodes = index_blocks({name: block for name, block in blocks.items() if name != "memory"})
     annotate_history(nodes, blocks)
@@ -377,6 +375,49 @@ def build_page():
     return prepare_guide()[:3]
 
 
+INDEX = APP_DIR / "portable_index.json"
+INDEX_SOURCES = (
+    "build_guide.py", "conditions.py", "early_rules.py", "ending_rules.py", "prm_map.json",
+    "round_gates.py", "save_metadata.py", "state_replay.py", "story_history.py",
+    "story_index.py", "stsc.py", "transition_dag.py",
+)
+
+
+def index_digest():
+    # Normalize checkout line endings. CSS, JS and templates are always read fresh.
+    digest = hashlib.sha256()
+    for name in INDEX_SOURCES:
+        digest.update((APP_DIR / name).read_text(encoding="utf-8").encode("utf-8"))
+    return digest.hexdigest()
+
+
+def read_index():
+    snapshot = json.loads(INDEX.read_text(encoding="utf-8"))
+    # Frozen apps contain the snapshot checked by the packager, no Python sources.
+    if not FROZEN and snapshot["generator"] != index_digest():
+        raise ValueError("离线索引已过期，请在装有游戏的电脑运行 python app/package_windows.py --refresh-index")
+    index = snapshot["index"]
+    if set(index) != {"nodes", "params", "transitionDag", "roundGates", "endingRules"} or not index["nodes"]:
+        raise ValueError("离线索引字段异常，请重新生成或下载手册。")
+    return index
+
+
+def write_offline_page(page=None):
+    """Keep the last synced HTML, snapshots and browser storage separate."""
+    if page is None:
+        page = render_guide(read_index())
+    PORTABLE_OUT.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(PORTABLE_OUT, page.encode("utf-8"))
+    return PORTABLE_OUT
+
+
+def offline_fallback(error, *, open_page):
+    path = write_offline_page()
+    print(f"{error} 已生成离线手册 {path}\n存档同步未启动。可运行 python app/desktop.py 选择剧本文件。")
+    if open_page:
+        os.startfile(path)
+
+
 def main():
     page, nodes, files, feed = prepare_guide()
     result = feed.refresh()
@@ -389,15 +430,13 @@ def main():
     return feed
 
 
-if __name__ == "__main__":
+def run():
     if "--portable" in sys.argv:
-        page = prepare_guide(portable=True)[0]
-        PORTABLE_OUT.parent.mkdir(exist_ok=True)
-        write_atomic(PORTABLE_OUT, page.encode("utf-8"))
+        write_offline_page(prepare_guide(portable=True)[0])
         print(f"已生成单文件离线手册，不含本机存档信息。{PORTABLE_OUT}")
         if "--open" in sys.argv:
             os.startfile(PORTABLE_OUT)
-        sys.exit(0)
+        return
     feed = main()
     if "--open" in sys.argv:
         os.startfile(OUT)
@@ -413,3 +452,10 @@ if __name__ == "__main__":
                     last = error
         except KeyboardInterrupt:
             pass
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except ScriptUnavailable as error:
+        offline_fallback(error, open_page="--open" in sys.argv)

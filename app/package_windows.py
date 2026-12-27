@@ -10,39 +10,15 @@ import subprocess
 import sys
 from zipfile import ZipFile, ZIP_DEFLATED
 
-from build_guide import APP_DIR, ROOT, WEB_DIR, build_guide_index, render_guide
+from build_guide import (APP_DIR, INDEX, ROOT, WEB_DIR, build_guide_index,
+                         index_digest, read_index, render_guide)
 from desktop import VERSION
 from story_index import write_atomic
 
 
-INDEX = APP_DIR / "portable_index.json"
-INDEX_SOURCES = (
-    "build_guide.py", "conditions.py", "early_rules.py", "ending_rules.py", "prm_map.json",
-    "round_gates.py", "save_metadata.py", "state_replay.py", "story_history.py",
-    "story_index.py", "stsc.py", "transition_dag.py",
-)
-
-
-def index_digest():
-    # Normalize checkout line endings. CSS, JS and templates are always read fresh.
-    digest = hashlib.sha256()
-    for name in INDEX_SOURCES:
-        digest.update((APP_DIR / name).read_text(encoding="utf-8").encode("utf-8"))
-    return digest.hexdigest()
-
-
-def read_index():
-    snapshot = json.loads(INDEX.read_text(encoding="utf-8"))
-    if snapshot["generator"] != index_digest():
-        raise ValueError("离线索引已过期，请在装有游戏的电脑运行 python app/package_windows.py --refresh-index")
-    index = snapshot["index"]
-    if set(index) != {"nodes", "params", "transitionDag", "roundGates", "endingRules"} or not index["nodes"]:
-        raise ValueError("离线索引字段异常，停止打包。")
-    return index
-
-
 def bundled_files():
     yield APP_DIR / "prm_map.json", "app"
+    yield INDEX, "app"
     # Include only the two templates and the named assets they reference.
     assets = {"guide.template", "assistant.html"}
     for template in sorted(assets):
@@ -85,7 +61,8 @@ def main():
     release.mkdir(parents=True, exist_ok=True)
     html = release / "DALGuide-Offline.html"
     archive = release / "DALGuide-Windows-x64.zip"
-    page = render_guide(read_index() if options.from_index else build_guide_index()[0])
+    index = read_index()  # The EXE also needs a current offline fallback.
+    page = render_guide(index if options.from_index else build_guide_index()[0])
     if ('"saves":[]' not in page or '"previewScript":null' not in page or
             any(text in page for text in ('"session":', "127.0.0.1:", "app/saves.js", '"slotNumber":'))):
         raise ValueError("离线版含本机数据或服务地址，停止打包。")

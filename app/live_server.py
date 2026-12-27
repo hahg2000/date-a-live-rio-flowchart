@@ -16,7 +16,6 @@ import argparse
 from bisect import bisect_right
 from contextlib import contextmanager
 from datetime import datetime
-import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -26,10 +25,9 @@ import sys
 from threading import Lock
 from urllib.parse import urlsplit
 
-from build_guide import APP_DIR, GAME, ROOT, SAVES, index_blocks, scripts, u32
-from runtime_paths import SCRIPT
+from build_guide import ROOT, SAVES, load_story, u32
+from runtime_paths import ScriptUnavailable
 from live_probe import GameReader, IdleSignal, ProbeError
-from story_index import StoryIndex
 from stsc import instructions
 from checkpoint_manager import (CheckpointError, CheckpointManager, CheckpointNotFound,
                                 decode_save)
@@ -49,20 +47,12 @@ MAX_BODY = 64 * 1024
 class LiveIndex:
     """Use the same script pack, menu IDs and condition trees as the offline page."""
     def __init__(self):
-        mapping = json.loads((APP_DIR / "prm_map.json").read_text(encoding="utf-8-sig"))
-        archive = (GAME / SCRIPT).read_bytes()
-        if hashlib.sha256(archive).hexdigest() != mapping["metadata"]["pck_sha256"]:
-            raise ValueError("Script.pck 与参数表不匹配")
-        blocks = dict(scripts(archive, include_memory=True))
-        memory = blocks.pop("memory")
-        nodes = index_blocks(blocks)
-        self.story = StoryIndex(blocks, nodes, memory)
-        self.nodes = nodes
+        self.story, self.nodes, mapping, *_ = load_story()
         self.indices = tuple(v["index"] for v in mapping["parameters"])
         if len(self.indices) != 59 or set(self.indices) != self.story.conditions.parameters:
             raise ValueError("Prm 索引与当前剧本不匹配")
         self.headers = {(b[12:44].split(b"\0")[0].decode("ascii").lower(), u32(b, 56)): path
-                        for path, b in blocks.items()}
+                        for path, b in self.story.blocks.items()}
         self.cache = {}
 
     def anchors(self, path):
@@ -1171,5 +1161,7 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         main()
+    except ScriptUnavailable as exc:
+        sys.exit(f"{exc} 可运行 python app/desktop.py 选择剧本文件。")
     except (OSError, ValueError) as exc:
         sys.exit(f"实时服务启动失败，请检查游戏路径、版本和端口 8765。{exc}")

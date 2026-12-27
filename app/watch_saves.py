@@ -7,9 +7,9 @@ import struct
 import sys
 import time
 
-from build_guide import APP_DIR, OUT, ROOT, SAVES, prepare_guide
+from build_guide import APP_DIR, OUT, ROOT, SAVES, offline_fallback, prepare_guide
 from save_metadata import SIZE, SLOT, parse_header
-from runtime_paths import KEY_DIRS, MISSING_KEY
+from runtime_paths import KEY_DIRS, MISSING_KEY, ScriptUnavailable
 from story_index import PREVIEW_SCRIPT, match_records, publish, write_atomic
 
 SYSTEM_SIZE = 0x1AC60
@@ -149,7 +149,13 @@ def main():
     parser.add_argument("--once", action="store_true", help="立即导出一次并退出")
     parser.add_argument("--open", action="store_true", help="刷新并打开流程图")
     args = parser.parse_args()
-    page, _, _, feed = prepare_guide()
+    try:
+        page, _, _, feed = prepare_guide()
+    except ScriptUnavailable as error:
+        if not args.open:
+            raise
+        offline_fallback(error, open_page=True)
+        return 0
     watcher = SaveWatcher(SAVES, feed)
     print(f"只读 · {SAVES}\nPrm 共 {len(watcher.addresses)} 项，0x8100 最大 ID "
           f"{watcher.scan.max_local}，0x8200 最大 ID {watcher.scan.max_system}。")

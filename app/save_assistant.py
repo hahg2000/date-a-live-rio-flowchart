@@ -15,6 +15,7 @@ from threading import Lock, Timer, Event, Thread
 import time
 
 from build_guide import ROOT, SAVES, WEB_DIR
+from runtime_paths import ScriptUnavailable
 from save_metadata import SIZE, SLOT, parse_header
 from template_catalog import TemplateCatalog
 from template_store import default_vault_path
@@ -479,6 +480,8 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         pass
+    except ScriptUnavailable as exc:
+        raise SystemExit(f"{exc} 可运行 python app/desktop.py 选择剧本文件。")
     except (OSError, sqlite3.Error, ValueError) as e:
         print("无法启动。请检查存档目录、游戏安装位置及是否已有助手运行。", e)
         raise SystemExit(1)

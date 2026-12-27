@@ -4,11 +4,12 @@
 
 ## 目录与数据流
 
-路径均相对于仓库根目录。Windows 双击入口保留在根目录，Python 命令从根目录执行。日常运行只依赖 Python 3.10+ 标准库和本机中文版游戏。
+路径均相对于仓库根目录。Windows 双击入口保留在根目录，Python 命令从根目录执行。源码版使用 Python 3.10+ 标准库。存档联动需要匹配的中文版剧本。
 
 | 路径 | 职责 |
 | --- | --- |
-| [app/build_guide.py](../app/build_guide.py) | 游戏与存档路径、剧本版本检查、索引生成和 HTML 打包 |
+| [app/runtime_paths.py](../app/runtime_paths.py) | Steam 库检测、路径配置、剧本版本校验 |
+| [app/build_guide.py](../app/build_guide.py) | 剧本索引、内置离线索引和 HTML 打包 |
 | [app/watch_saves.py](../app/watch_saves.py) | 只读扫描普通槽与系统档，发布本机快照 |
 | [app/web/](../app/web/) | 手册和独立存档助手各自的 HTML、样式与脚本 |
 | [app/live_server.py](../app/live_server.py)、[app/live_probe.py](../app/live_probe.py) | 本机实时接口和只读进程探针 |
@@ -35,7 +36,13 @@
 
 ## 离线初始化
 
-在 [build_guide.py](../app/build_guide.py) 中核对 `GAME` 和 `SAVES`。默认游戏目录为 `D:\Steam\steamapps\common\DATE A LIVE Rio Reincarnation`。程序读取 `GAME/Data/CHN/Script/Script.pck`，核对 [prm_map.json](../app/prm_map.json) 中的版本摘要。
+运行 `python app/desktop.py` 或 `DALGuide.exe` 配置路径。两个版本都读取各自根目录下的 `手册数据/paths.json`，放在同一目录时共用设置。源码版首次读取时也兼容旧的根目录 `paths.json`。配置只保存手动指定的绝对路径，换电脑后请重新核对。
+
+1. `SCRIPT_PCK` 指向直接选择的剧本文件。未设置时，使用 `GAME` 下的 `Data/CHN/Script/Script.pck`。两者均未设置时，依次检查 Steam 注册表和 `libraryfolders.vdf` 中的游戏库，优先选取版本匹配的安装。
+2. 选择文件或目录时立即核对 [prm_map.json](../app/prm_map.json) 中的 SHA-256，加载剧本时再次检查。校验失败不替换旧配置。已保存的路径失效时，点「自动检测」重新搜索，成功后清除手动剧本路径。
+3. `SAVES` 指向存档目录，缺省时从 Windows 文档目录定位。实时服务、存档助手与同步脚本在启动时使用相同的配置。
+
+缺失、不可读或版本不匹配时，启动器和 `watch_saves.py --open` 从内置索引生成独立离线页。源码版输出到 `output/约战流程图-离线版.html`，EXE 输出到 `手册数据/约战流程图-离线版.html`。离线模式不启动同步或本机服务，不修改普通版页面、快照和数据库。单独执行存档导出、实时服务和存档助手仍需有效剧本。
 
 **生成单文件分享版**时，在项目根目录运行以下命令。
 
@@ -43,7 +50,7 @@
 python -B -X utf8 app/build_guide.py --portable
 ```
 
-只发送 `output/约战流程图-离线版.html`。生成时使用本机中文版游戏的剧本索引，跳过存档扫描与快照发布。接收者双击即可查阅三部作品、手动标记、推演及导出或导入记录，无需 Python、游戏目录、掩码或本地服务。离线版不加载 `app/saves.js`，不打入实时服务、检查点、生成和改参脚本。它用独立的浏览器存储键保存记录。
+只发送 `output/约战流程图-离线版.html`。生成时优先使用本机中文版剧本，跳过存档扫描与快照发布。接收者双击即可查阅三部作品、手动标记、推演及导出或导入记录，无需 Python、游戏目录、掩码或本地服务。离线版不加载 `app/saves.js`，不打入实时服务、检查点、生成和改参脚本。它用独立的浏览器存储键保存记录。
 
 需要自己的存档分数、存档定位或实时联动时，使用源码版并在自己的电脑上同步。请勿分享普通版 HTML、个人快照、导出记录、掩码和备份库。
 
@@ -78,7 +85,7 @@ python -m venv output\exe-build\py314
 
 Windows 托管机从 [公开索引](../app/portable_index.json) 读取节点、参数说明、转移表、周目门和结局规则，使用本次提交的模板、样式和脚本生成离线页。启动器沿用静态资源清单，运行时从玩家电脑读取剧本。构建不需要上传游戏、存档、掩码或数据库。云端运行启动器、存档助手、检查点和补丁的隔离测试，并检查 ZIP 完整性。依赖游戏的测试仍在本机运行。
 
-修改 `package_windows.py` 中 `INDEX_SOURCES` 列出的索引生成代码或参数映射后，在装有对应游戏的电脑执行以下命令，将更新后的 `app/portable_index.json` 和代码一同提交。生成器摘要不一致时构建会停止。仅改动前端无需刷新。
+修改 `build_guide.py` 中 `INDEX_SOURCES` 列出的索引生成代码或参数映射后，在装有对应游戏的电脑执行以下命令，将更新后的 `app/portable_index.json` 和代码一同提交。生成器摘要不一致时构建会停止。EXE 打包时会包含已校验的离线索引。仅改动前端无需刷新。
 
 ```powershell
 python -B -X utf8 app/package_windows.py --refresh-index

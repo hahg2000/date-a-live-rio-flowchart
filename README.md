@@ -11,11 +11,13 @@
 | [单文件离线版](https://github.com/hahg2000/date-a-live-rio-flowchart/releases/latest/download/DALGuide-Offline.html) | 双击 HTML | 查阅流程、手动标记、路线推演和记录导入导出 |
 | [Windows x64 完整版](https://github.com/hahg2000/date-a-live-rio-flowchart/releases/latest/download/DALGuide-Windows-x64.zip) | 解压到独立文件夹，运行 `DALGuide.exe` | 自动识别 Steam 中文版游戏，支持存档同步、实时跟随和独立存档助手 |
 
-首次打开默认隐藏未看过的选项，取消勾选即可查看全部。完整版需安装对应游戏。读取普通存档、管理模板和生成存档还需要在 EXE 旁放置已有的 `hadp_key_full.bin`，发布包不含此文件。实时跟随无需掩码。详见 [Windows 使用说明](docs/Windows使用说明.txt)。
+首次打开默认隐藏未看过的选项，取消勾选即可查看全部。**从 v1.0.1 起，完整版也能在没有游戏时打开离线手册。** 启动器会自动检查 Steam 游戏库，也可以手动选择中文版 `Script.pck` 或游戏安装目录。
+
+存档联动需要版本匹配的剧本。读取普通存档、管理模板和生成存档还需要在 EXE 旁放置已有的 `hadp_key_full.bin`，发布包不含此文件。实时跟随无需掩码。详见 [Windows 使用说明](docs/Windows使用说明.txt)。
 
 ## 从源码运行
 
-从源码生成手册或同步存档，需准备 Windows、Python 3.10+ 和已安装的中文版游戏。在 [app/build_guide.py](app/build_guide.py) 核对游戏目录 `GAME` 和存档目录 `SAVES`。
+准备 Windows 和 Python 3.10+。运行 `python app/desktop.py` 可检查或更改剧本和存档路径，根目录的双击入口也会沿用这些设置。
 
 - **要同步存档**，把已有的 `hadp_key_full.bin` 放在项目根目录，双击 [同步并打开流程图.cmd](同步并打开流程图.cmd)，保持命令窗口开启。
 - **分享给其他玩家**，运行 `python app/build_guide.py --portable`，只发送 [离线版](docs/technical.md#离线初始化)生成的 `output/约战流程图-离线版.html`。普通版 HTML 含本机槽位和保存时间。

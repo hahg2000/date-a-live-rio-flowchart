@@ -321,11 +321,9 @@ def make_ending_choose_step(rules, node_id, *, kind="independent", index=None,
 
 def load_ending_rules():
     """Convenience loader for route generators (reads Script.pck, no writes)."""
-    from build_guide import GAME, index_blocks, scripts
-    blocks = dict(scripts((GAME / "Data/CHN/Script/Script.pck").read_bytes(),
-                          include_memory=True))
-    nodes = index_blocks({k: v for k, v in blocks.items() if k != "memory"})
-    return analyze_endings(blocks, nodes), nodes
+    from build_guide import load_story
+    story, nodes, _, memory, _ = load_story()
+    return analyze_endings({**story.blocks, "memory": memory}, nodes), nodes
 
 
 def analyze_endings(blocks, nodes):

@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from build_guide import GAME, index_blocks, scripts
+from build_guide import SCRIPT_FILE, index_blocks, scripts
 from story_history import annotate_history
 from story_index import PreviewFeed, StoryIndex, normalize, instructions
 
@@ -17,7 +17,7 @@ def record(path, preview, slot=1):
 class LocationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.blocks = dict(scripts((GAME/"Data/CHN/Script/Script.pck").read_bytes()))
+        cls.blocks = dict(scripts(SCRIPT_FILE.read_bytes()))
         cls.nodes = index_blocks(cls.blocks)
         cls.index = StoryIndex(cls.blocks, cls.nodes)
 

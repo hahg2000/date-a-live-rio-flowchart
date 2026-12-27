@@ -36,7 +36,7 @@ class SaveTests(unittest.TestCase):
             flags(bytes(0x0509), 0x508, 8, 0x568)
 
     def test_portable_guide_does_not_scan_or_publish_local_data(self):
-        from package_windows import read_index
+        from build_guide import read_index
         with patch("build_guide.scan_metadata", side_effect=AssertionError), \
                 patch.object(PreviewFeed, "refresh", side_effect=AssertionError):
             page, nodes, files, _ = prepare_guide(portable=True, session="private-session-example")

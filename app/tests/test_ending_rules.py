@@ -7,15 +7,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "app"))
 
-from build_guide import GAME, index_blocks, scripts
+from build_guide import SCRIPT_FILE, index_blocks, scripts
 from ending_rules import analyze_endings
 
 
 class EndingRulesTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.blocks = dict(scripts(
-            (GAME / "Data/CHN/Script/Script.pck").read_bytes(), include_memory=True))
+        cls.blocks = dict(scripts(SCRIPT_FILE.read_bytes(), include_memory=True))
         cls.nodes = index_blocks({k: v for k, v in cls.blocks.items() if k != "memory"})
         cls.rules = analyze_endings(cls.blocks, cls.nodes)
 
