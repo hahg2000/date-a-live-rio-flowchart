@@ -87,7 +87,7 @@ python -m venv output\exe-build\py314
 
 ### GitHub Actions 自动构建
 
-推送到 `main` 时，改动 `app/`、`docs/Windows使用说明.txt` 或 [构建工作流](../.github/workflows/build.yml) 会触发构建；推送 `v*` 标签会自动构建并创建/更新 GitHub Release 附件（`release` 任务使用独立 `contents: write` 权限）。也可以进入 [Actions → Build DALGuide](https://github.com/hahg2000/date-a-live-rio-flowchart/actions/workflows/build.yml)，选择 **Run workflow**。打开成功的运行记录，在 **Artifacts** 分别下载 `DALGuide-Offline.html` 和 `DALGuide-Windows-x64.zip`，保留 14 天。
+推送 `v*` 标签会自动构建并创建/更新 GitHub Release 附件（`release` 任务使用独立 `contents: write` 权限）；普通提交到 `main` 不会触发构建。也可以进入 [Actions → Build DALGuide](https://github.com/hahg2000/date-a-live-rio-flowchart/actions/workflows/build.yml)，选择 **Run workflow**。打开成功的运行记录，在 **Artifacts** 分别下载 `DALGuide-Offline.html` 和 `DALGuide-Windows-x64.zip`，保留 14 天。
 
 Windows 托管机从 [公开索引](../app/portable_index.json) 读取节点、参数说明、转移表、周目门和结局规则，使用本次提交的模板、样式和脚本生成离线页。启动器沿用静态资源清单，运行时从玩家电脑读取剧本。构建不需要上传游戏、存档或数据库。如果仓库 Actions Secret 中配置了 `HADP_KEY_B64`（`hadp_key_full.bin` 的 Base64 编码），工作流会在临时目录解码并通过 `--include-key` 校验后写入 `DALGuide-Windows-x64.zip` 根目录，构建结束自动清理；未配置时退回不含掩码的构建。云端运行启动器、存档助手、检查点和补丁的隔离测试，并检查 ZIP 完整性。依赖游戏的测试仍在本机运行。
 

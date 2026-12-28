@@ -3,13 +3,8 @@ name: Build DALGuide
 on:
   workflow_dispatch:
   push:
-    branches: [main]
     tags:
       - 'v*'
-    paths:
-      - '.github/workflows/build.yml'
-      - 'app/**'
-      - 'docs/Windows使用说明.txt'
 
 permissions:
   contents: read
@@ -93,11 +88,11 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          ls -la release-assets
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/DALGuide-Offline.html release-assets/DALGuide-Windows-x64.zip --clobber
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/DALGuide-Offline.html release-assets/DALGuide-Windows-x64.zip --repo "$REPO" --clobber
           else
-            gh release create "$TAG" release-assets/DALGuide-Offline.html release-assets/DALGuide-Windows-x64.zip --title "$TAG" --generate-notes
+            gh release create "$TAG" release-assets/DALGuide-Offline.html release-assets/DALGuide-Windows-x64.zip --repo "$REPO" --title "$TAG" --generate-notes
           fi
