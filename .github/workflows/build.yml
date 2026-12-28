@@ -89,11 +89,13 @@ jobs:
         with:
           name: DALGuide-Windows-x64.zip
           path: release-assets
+          skip-decompress: true
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          ls -la release-assets
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/DALGuide-Offline.html release-assets/DALGuide-Windows-x64.zip --clobber
           else
