@@ -77,13 +77,19 @@ python -m venv output\exe-build\py314
 
 [package_windows.py](../app/package_windows.py) 在 `output/v版本号/` 生成 `DALGuide-Offline.html` 与 `DALGuide-Windows-x64.zip`，并打印 SHA-256。仅将这两个文件作为 Release 附件。ZIP 内含单文件启动器、使用说明和运行时许可文本。构建器按模板引用清单收录静态资源，不复制整个工作区。发布前可将 ZIP 解压到临时文件夹，在「手册数据/paths.json」中将 `SAVES` 指定为隔离的空目录，再运行 `DALGuide.exe --prepare-only` 测试生成网页。
 
+如需在本地打包时将已有的 `hadp_key_full.bin` 一并放入 ZIP 根目录（解压后位于 `DALGuide.exe` 旁），可追加 `--include-key <路径>`（构建器会先复用 `watch_saves.load_key_file()` 校验长度 `0x2000` 与 SHA-256；该文件不会写入 `DALGuide-Offline.html` 或 EXE 内部）。
+
+```powershell
+.\output\exe-build\py314\Scripts\python.exe -B -X utf8 app\package_windows.py --include-key ..\date-a-live-kimi\hadp_key_full.bin
+```
+
 启动器从 Steam 注册表路径及 `steamapps/libraryfolders.vdf` 查找游戏，并读取 Windows 文档目录。手动选择的路径、预览与备份持久保存在 EXE 旁的「手册数据」目录，资源文件从打包运行时读取。启动器的实时服务要求本次生成的页面携带 `X-Live-Session`。重启后请从新窗口打开手册。独立命令行服务仍保留原有接口。
 
 ### GitHub Actions 自动构建
 
-推送到 `main` 时，改动 `app/`、`docs/Windows使用说明.txt` 或 [构建工作流](../.github/workflows/build.yml) 会触发构建。也可以进入 [Actions → Build DALGuide](https://github.com/hahg2000/date-a-live-rio-flowchart/actions/workflows/build.yml)，选择 **Run workflow**。打开成功的运行记录，在 **Artifacts** 分别下载 `DALGuide-Offline.html` 和 `DALGuide-Windows-x64.zip`，保留 14 天。工作流只读仓库，不创建标签或 Release，无需配置 Secrets。
+推送到 `main` 时，改动 `app/`、`docs/Windows使用说明.txt` 或 [构建工作流](../.github/workflows/build.yml) 会触发构建；推送 `v*` 标签会自动构建并创建/更新 GitHub Release 附件（`release` 任务使用独立 `contents: write` 权限）。也可以进入 [Actions → Build DALGuide](https://github.com/hahg2000/date-a-live-rio-flowchart/actions/workflows/build.yml)，选择 **Run workflow**。打开成功的运行记录，在 **Artifacts** 分别下载 `DALGuide-Offline.html` 和 `DALGuide-Windows-x64.zip`，保留 14 天。
 
-Windows 托管机从 [公开索引](../app/portable_index.json) 读取节点、参数说明、转移表、周目门和结局规则，使用本次提交的模板、样式和脚本生成离线页。启动器沿用静态资源清单，运行时从玩家电脑读取剧本。构建不需要上传游戏、存档、掩码或数据库。云端运行启动器、存档助手、检查点和补丁的隔离测试，并检查 ZIP 完整性。依赖游戏的测试仍在本机运行。
+Windows 托管机从 [公开索引](../app/portable_index.json) 读取节点、参数说明、转移表、周目门和结局规则，使用本次提交的模板、样式和脚本生成离线页。启动器沿用静态资源清单，运行时从玩家电脑读取剧本。构建不需要上传游戏、存档或数据库。如果仓库 Actions Secret 中配置了 `HADP_KEY_B64`（`hadp_key_full.bin` 的 Base64 编码），工作流会在临时目录解码并通过 `--include-key` 校验后写入 `DALGuide-Windows-x64.zip` 根目录，构建结束自动清理；未配置时退回不含掩码的构建。云端运行启动器、存档助手、检查点和补丁的隔离测试，并检查 ZIP 完整性。依赖游戏的测试仍在本机运行。
 
 修改 `build_guide.py` 中 `INDEX_SOURCES` 列出的索引生成代码或参数映射后，在装有对应游戏的电脑执行以下命令，将更新后的 `app/portable_index.json` 和代码一同提交。生成器摘要不一致时构建会停止。EXE 打包时会包含已校验的离线索引。仅改动前端无需刷新。
 
@@ -95,7 +101,7 @@ python -B -X utf8 app/package_windows.py --refresh-index
 
 ## 存档同步与定位
 
-同步、模板识别和 #017 生成需要已有的 `hadp_key_full.bin`。程序依次查找项目根目录、`app/` 和同级的 `date-a-live-kimi/`，校验后使用。只查看实时进度无需此文件。
+同步、模板识别和 #017 生成需要已有的 `hadp_key_full.bin`。程序依次查找项目根目录、`app/` 和同级的 `date-a-live-kimi/`，校验后使用。只查看实时进度无需此文件。掩码的内容、生成方法与校验见 [HADP 掩码生成说明](hadp-key.md)。
 
 ```powershell
 python -B -X utf8 app/watch_saves.py --once

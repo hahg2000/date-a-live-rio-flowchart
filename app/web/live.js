@@ -25,13 +25,14 @@ function followLiveNode(id,force=false){
   current=id;
   if(force)full=true;
   $('query').value='';onlyBooks=false;
-  render();
+  if(plan)plan.chosen=null;
+  render({keepZoom:force});
   if(!force&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
     world.classList.add('live-pan');
     clearTimeout(live.panTimer);
     live.panTimer=setTimeout(()=>world.classList.remove('live-pan'),200)
   }
-  locate(force||autoView)
+  locate(force||autoView,{keepZoom:force})
 }
 
 function liveFrame(frame){

@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+from pathlib import Path
 import struct
 import sys
 import time
@@ -16,14 +17,19 @@ SYSTEM_SIZE = 0x1AC60
 KEY_HASH = "353b318ca68984f3b0dc901cb659c39c968081528e586e2f528e9e0547a7c11b"
 
 
+def load_key_file(path):
+    path = Path(path)
+    key = path.read_bytes()
+    if len(key) != 0x2000 or hashlib.sha256(key).hexdigest() != KEY_HASH:
+        raise ValueError(f"完整 HADP 掩码校验失败：{path}")
+    return key
+
+
 def load_key():
     for directory in KEY_DIRS:
         path = directory / "hadp_key_full.bin"
         if path.is_file():
-            key = path.read_bytes()
-            if len(key) != 0x2000 or hashlib.sha256(key).hexdigest() != KEY_HASH:
-                raise ValueError(f"完整 HADP 掩码校验失败：{path}")
-            return key
+            return load_key_file(path)
     raise FileNotFoundError(MISSING_KEY)
 
 

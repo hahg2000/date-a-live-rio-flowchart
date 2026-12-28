@@ -13,7 +13,7 @@
 
 首次打开默认隐藏未看过的选项，取消勾选即可查看全部。**从 v1.0.1 起，完整版也能在没有游戏时打开离线手册。** 启动器会自动检查 Steam 游戏库，也可以手动选择中文版 `Script.pck` 或游戏安装目录。
 
-存档联动需要版本匹配的剧本。读取普通存档、管理模板和生成存档还需要在 EXE 旁放置已有的 `hadp_key_full.bin`，发布包不含此文件。实时跟随无需掩码。详见 [Windows 使用说明](docs/Windows使用说明.txt)。
+存档联动需要版本匹配的剧本。读取普通存档、管理模板和生成存档需要 `hadp_key_full.bin`；若 Release 压缩包已内置（放在 `DALGuide.exe` 旁）可直接使用，未内置时需手动放置，本地打包可用 `--include-key` 一并打入 ZIP（详见[技术说明](docs/technical.md#生成-windows-发布附件)）。实时跟随无需掩码。详见 [Windows 使用说明](docs/Windows使用说明.txt)。
 
 ## 从源码运行
 

@@ -126,16 +126,15 @@ function optionRoundLock(id,i,flags){
   }
   return ''
 }
-function jumpOnAtlas(id,{keepZoom=false}={}){
-  const savedZoom=keepZoom?zoom:null;
+function jumpOnAtlas(id,card){
+  if(plan)plan.chosen=card;
   current=id;
   if(view!=='trial')persist();
   full=true;
   if(plan?.game!==selected().game)$('toc').replaceChildren();
-  render();
-  if(savedZoom!==null&&zoom!==savedZoom){zoom=savedZoom;placeWorld()}
+  render({keepZoom:true});
   if(innerWidth<=820)stage.scrollIntoView({block:'center'});
-  locate(true,keepZoom)
+  locate(true,{keepZoom:true})
 }
 
 // Marking is opt-in and never calls the simulation or changes the pinned save.
@@ -388,7 +387,7 @@ function inlineCard(p){
   const box=el('section','flowbox inlinebox '+p.kind+(map?' mapbox':''));
   box.style.width=p.width+'px';
   if(p.who)box.style.setProperty('--tone',tones[actors.indexOf(p.who)]);
-  const head=button('','in-head',()=>jumpOnAtlas(n.id));
+  const head=button('','in-head',()=>jumpOnAtlas(n.id,p));
   head.title='定位到此节点';
   const title=el('span','in-title');
   title.append(p.caption=document.createTextNode(p.title));

@@ -16,6 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import build_guide as guide
 import desktop
+import package_windows
+import watch_saves
 from build_guide import read_index, render_guide
 from live_server import LiveHandler
 from package_windows import bundled_files, tcl_tk_license
@@ -176,3 +178,76 @@ class DesktopTests(unittest.TestCase):
             with urlopen(Request(base + "/live", headers={"X-Live-Session": server.session,
                                                            "Origin": "null"}), timeout=3) as response:
                 self.assertEqual(json.load(response), {"state": "idle"})
+
+    def test_include_key_validation_and_zip_packaging(self):
+        with TemporaryDirectory() as tmp, ExitStack() as stack:
+            root = Path(tmp)
+            fake_key = b"K" * 0x2000
+            fake_hash = hashlib.sha256(fake_key).hexdigest()
+            key_file = root / "hadp_key_full.bin"
+            key_file.write_bytes(fake_key)
+            bad_file = root / "bad.bin"
+            bad_file.write_bytes(b"wrong")
+            wrong_hash_file = root / "wrong_hash.bin"
+            wrong_hash_file.write_bytes(b"X" * 0x2000)
+            stack.enter_context(patch.object(watch_saves, "KEY_HASH", fake_hash))
+            self.assertEqual(watch_saves.load_key_file(key_file), fake_key)
+            for invalid in (bad_file, wrong_hash_file):
+                with self.assertRaisesRegex(ValueError, "校验失败"):
+                    watch_saves.load_key_file(invalid)
+            with self.assertRaises(FileNotFoundError):
+                watch_saves.load_key_file(root / "missing.bin")
+
+            # Verify launcher status text reflects missing / valid / invalid key.
+            with patch.object(watch_saves, "KEY_DIRS", (root / "empty",)):
+                self.assertIn("放置已有的 hadp_key_full.bin", desktop.Launcher.key_hint())
+            with patch.object(watch_saves, "KEY_DIRS", (root,)):
+                self.assertIn("已检测到 hadp_key_full.bin", desktop.Launcher.key_hint())
+            bad_dir = root / "bad_dir"
+            bad_dir.mkdir()
+            (bad_dir / "hadp_key_full.bin").write_bytes(b"wrong")
+            with patch.object(watch_saves, "KEY_DIRS", (bad_dir,)):
+                self.assertIn("无法使用 hadp_key_full.bin", desktop.Launcher.key_hint())
+
+            # Verify --include-key writes hadp_key_full.bin only to ZIP root, never offline HTML.
+            (root / "docs").mkdir()
+            (root / "docs/Windows使用说明.txt").write_text("usage", encoding="utf8")
+            py_dir = root / "python"
+            py_dir.mkdir()
+            (py_dir / "LICENSE.txt").write_text("py-license", encoding="utf8")
+            dist_mock = Mock()
+            lic_rel = "pyinstaller/licenses/COPYING.txt"
+            lic_abs = root / lic_rel
+            lic_abs.parent.mkdir(parents=True)
+            lic_abs.write_text("pi-license", encoding="utf8")
+            dist_mock.files = [lic_rel]
+            dist_mock.locate_file.return_value = lic_abs
+
+            def fake_pyinstaller(args, cwd, check):
+                dist_dir = Path(args[args.index("--distpath") + 1])
+                dist_dir.mkdir(parents=True, exist_ok=True)
+                (dist_dir / "DALGuide.exe").write_bytes(b"fake-exe")
+
+            stack.enter_context(patch.object(package_windows, "ROOT", root))
+            stack.enter_context(patch.object(package_windows, "distribution", return_value=dist_mock))
+            stack.enter_context(patch.object(package_windows, "tcl_tk_license", return_value=b"tk-license"))
+            stack.enter_context(patch.object(package_windows.subprocess, "run", side_effect=fake_pyinstaller))
+            stack.enter_context(patch.object(package_windows.sys, "base_prefix", str(py_dir)))
+            stack.enter_context(patch.object(package_windows.sys, "platform", "win32"))
+            stack.enter_context(patch.object(package_windows.platform, "machine", return_value="AMD64"))
+            stack.enter_context(patch.object(package_windows.sys, "argv", [
+                "package_windows.py", "--from-index", "--include-key", str(key_file)]))
+            package_windows.main()
+
+            archive = root / "output/ci/DALGuide-Windows-x64.zip"
+            with ZipFile(archive) as z:
+                self.assertIn("hadp_key_full.bin", z.namelist())
+                self.assertEqual(z.read("hadp_key_full.bin"), fake_key)
+                self.assertIn("DALGuide.exe", z.namelist())
+            offline_html = (root / "output/ci/DALGuide-Offline.html").read_bytes()
+            self.assertNotIn(fake_key, offline_html)
+
+            with patch.object(package_windows.sys, "argv", [
+                "package_windows.py", "--refresh-index", "--include-key", str(key_file)]):
+                with self.assertRaises(SystemExit):
+                    package_windows.main()

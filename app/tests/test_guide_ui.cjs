@@ -7,7 +7,7 @@ const {chromium} = require('playwright');
 
 const entry = name => pathToFileURL(path.resolve(__dirname, '../..', name)).href;
 const save = slot => ({
-  slot, file:'Game_00'+(slot-1)+'.dat', saved_at:'2026-01-01 10:00:0'+slot,
+  slot, file:'Game_'+String(slot-1).padStart(3,'0')+'.dat', saved_at:'2026-01-01 10:00:'+String(slot).padStart(2,'0'),
   mtime_ms:1000+slot, script:'1st/day02_01a', nodeId:'1st/day02_01a#0',
   preview:'选项', chapter:'6 月 27 日', method:'选项', confidence:'高', prm:{}
 });
@@ -67,6 +67,70 @@ async function checkSpoiler(page){
   });
   assert(instant);
   await toggle.uncheck()
+}
+
+async function checkGuideNavigation(page,records){
+  const originalCount=records.length;
+  while(records.length<24)records.push(save(records.length+1));
+  await page.evaluate(()=>refreshLocations());
+  const centered=async expected=>{
+    const result=await page.evaluate(()=>{
+      const r=world.querySelector('.chosen').getBoundingClientRect(),s=stage.getBoundingClientRect();
+      return [zoom,Math.round(r.left+r.width/2-s.left-s.width/2),Math.round(r.top+r.height/2-s.top-s.height/2)]
+    });
+    assert.equal(result[0],expected);
+    assert(result.slice(1).every(d=>Math.abs(d)<=1),'card centre '+result)
+  };
+  for(const [width,height] of [[1920,1080],[1440,900],[1280,800]]){
+    await page.setViewportSize({width,height});
+    const aligned=await page.evaluate(()=>{
+      const bar=$('saveActions'),mark=$('editSeen').getBoundingClientRect();
+      const first=$('guideScores').firstElementChild.getBoundingClientRect();
+      const left=first.top>=mark.bottom?bar.querySelector('.toggle').getBoundingClientRect().left
+        :mark.right+parseFloat(getComputedStyle(bar).columnGap);
+      return Math.abs(first.left-left)<1
+    });
+    assert(aligned,'guide scores align left at '+width);
+    const small=await page.evaluate(()=>{scaleBy(.55/zoom);return zoom});
+    await page.locator('#toc').getByText('给十香加油后',{exact:true}).click();
+    await centered(small);
+    await page.locator('#world .in-head').filter({hasText:'加油对象'}).click();
+    await centered(small);
+    assert(await page.evaluate(()=>{
+      const event=plan.items.find(p=>p.inline&&p.placeCard&&positionOf(planNodeIds(p)[0])!==p);
+      event.el.querySelector('.in-head').click();
+      return event.el.classList.contains('chosen')
+    }),'centre the clicked event even when it shares the map ID');
+    await centered(small);
+    await page.click('#center');
+    await centered(small);
+    await page.locator('#toc').getByText('加油对象',{exact:true}).click();
+    const large=await page.evaluate(()=>{scaleBy(1.5/zoom);return zoom});
+    await page.click('#world .chosen .in-head');
+    await centered(large);
+    await page.click('#overview');
+    const overview=await page.evaluate(()=>zoom);
+    await page.locator('#toc button.current').click();
+    await centered(overview);
+
+    await page.click('#saveList');
+    const fixed=await page.evaluate(()=>{
+      const dialog=$('saveOverview'),list=$('saveRows');
+      const positions=()=>[dialog.querySelector('button'),$('saveListTitle'),$('saveSummary'),$('saveSource')]
+        .map(e=>e.getBoundingClientRect().top);
+      const before=positions();
+      list.scrollTop=list.scrollHeight;
+      return list.scrollTop>0&&dialog.scrollHeight===dialog.clientHeight&&
+        positions().every((y,i)=>y===before[i])
+    });
+    assert(fixed,'only the save list scrolls at '+width);
+    await page.click('#saveOverview form button');
+    assert(await page.isHidden('#saveOverview'))
+  }
+  records.length=originalCount;
+  await page.setViewportSize({width:1440,height:900});
+  await page.reload();
+  await page.waitForSelector('.current-save')
 }
 
 async function checkDirectory(page,records){
@@ -871,6 +935,7 @@ async function main(){
     };
     await selected(2);
     await checkSpoiler(page);
+    await checkGuideNavigation(page,records);
     await checkDirectory(page,records);
     await checkEvidence(page,records);
     await checkHistory(page,records);

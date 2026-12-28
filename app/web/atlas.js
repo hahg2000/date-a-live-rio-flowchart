@@ -474,6 +474,9 @@ function thirdAtlas(detail){
 
 function decorate(){
   if(!plan)return;
+  // Several event cards can share a map ID. Keep the visual selection local
+  // to this layout so save positions still use the canonical map card.
+  if(!planNodeIds(plan.chosen).includes(current))plan.chosen=positionOf(current);
   const a=$('actor').value;
   const evidence=currentEvidence();
   const roundFlags=view==='guide'?roundGateFlags(activeSave()):null;
@@ -499,7 +502,7 @@ function decorate(){
         b.append(tag)
       }
     }
-    b.classList.toggle('chosen',p===positionOf(current));
+    b.classList.toggle('chosen',p===plan.chosen);
     b.classList.toggle('dim',!!(a&&p.who&&p.who!==a));
     b.classList.toggle('highlight',!!a&&p.who===a);
     if(view==='guide'){
@@ -553,7 +556,7 @@ function positionOf(id){
   if(lookup.get(id)?.map)return choices.find(p=>!p.who&&p.place===undefined)||choices[0];
   return choices.find(p=>!p.kind.includes('tiny'))||choices[0]
 }
-function drawAtlas(){
+function drawAtlas(keepZoom=false){
   const game=selected().game;
   if(plan?.game===game&&plan.detail===full){decorate();return}
   const oldActor=plan?.game===game?$('actor').value:'';
@@ -627,17 +630,25 @@ function drawAtlas(){
     }
     world.append(node)
   }
-  decorate();resetView(false);
+  decorate();
+  if(keepZoom)placeWorld();else resetView(false)
 }
 function mix(tone){return 'color-mix(in srgb,'+tone+' 55%,'+wires.mix+')'}
 function fitScale(){return Math.min((stage.clientWidth-18)/plan.w,(stage.clientHeight-18)/plan.h)}
 function placeWorld(){
-  const bound=(pos,frame,size)=>size<frame?(frame-size)/2:Math.min(40,Math.max(frame-size-40,pos));
-  dx=bound(dx,stage.clientWidth,plan.w*zoom);dy=bound(dy,stage.clientHeight,plan.h*zoom);
+  // Extend the usual pan limits just far enough to centre the requested card.
+  const bound=(pos,frame,size,anchor)=>{
+    const middle=(frame-size)/2, target=anchor==null?middle:frame/2-anchor*zoom;
+    const min=size<frame?middle:frame-size-40, max=size<frame?middle:40;
+    return Math.min(Math.max(max,target),Math.max(Math.min(min,target),pos))
+  };
+  dx=bound(dx,stage.clientWidth,plan.w*zoom,plan.centered?.x);
+  dy=bound(dy,stage.clientHeight,plan.h*zoom,plan.centered?.y);
   world.style.transform='translate('+dx+'px,'+dy+'px) scale('+zoom+')';
   $('scale').textContent=Math.round(zoom*100)+'%';
 }
 function resetView(all){
+  plan.centered=null;
   autoView=!all;
   zoom=all?fitScale():full?Math.max(.66,Math.min(1.15,(stage.clientWidth-12)/plan.w)):fitScale();
   dx=(stage.clientWidth-plan.w*zoom)/2;
@@ -653,14 +664,16 @@ function panTo(p,force){
   if(!p)return;
   const x=p.x*zoom+dx,y=p.y*zoom+dy;
   if(!force&&x>p.width*zoom/2&&x<stage.clientWidth-p.width*zoom/2&&y>p.height*zoom/2&&y<stage.clientHeight-p.height*zoom/2)return;
+  plan.centered=p;
   dx=stage.clientWidth/2-p.x*zoom;dy=stage.clientHeight/2-p.y*zoom;placeWorld()
 }
-function locate(force,keepZoom=false){
-  if(force&&!keepZoom&&zoom<.88)scaleBy(.96/zoom);
+function locate(force,{keepZoom=false}={}){
+  const autoFit=force&&!keepZoom;
+  if(autoFit&&zoom<.88)scaleBy(.96/zoom);
   if(force)autoView=false;
   // Keep the three branches and their question together when the viewport fits.
   const cheer=id1('day02_01a');
-  if(full&&force&&!keepZoom&&selected().game===1&&(current===cheer||selected().parents.includes(cheer))){
+  if(full&&autoFit&&selected().game===1&&(current===cheer||selected().parents.includes(cheer))){
     const menu=positionOf(cheer),children=lookup.get(cheer).items.map(it=>positionOf(it.to));
     const left=Math.min(...children.map(p=>p.x-p.width/2));
     const right=Math.max(...children.map(p=>p.x+p.width/2));
@@ -672,7 +685,7 @@ function locate(force,keepZoom=false){
       return
     }
   }
-  panTo(positionOf(current),force&&!keepZoom)
+  panTo(plan.chosen,force)
 }
 let routeHovered=null;
 function routeCardFor(target){
@@ -708,7 +721,7 @@ $('actor').onchange=decorate;
 $('overview').onclick=()=>{full=false;drawAtlas();resetView(false)};
 $('expanded').onclick=()=>{full=true;drawAtlas();locate(true)};
 $('fit').onclick=()=>resetView(true);
-$('center').onclick=()=>locate(true);
+$('center').onclick=()=>locate(true,{keepZoom:true});
 $('plus').onclick=()=>scaleBy(1.2);
 $('minus').onclick=()=>scaleBy(1/1.2);
 $('wide').onclick=()=>{

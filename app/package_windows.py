@@ -14,6 +14,7 @@ from build_guide import (APP_DIR, INDEX, ROOT, WEB_DIR, build_guide_index,
                          index_digest, read_index, render_guide)
 from desktop import VERSION
 from story_index import write_atomic
+from watch_saves import load_key_file
 
 
 def bundled_files():
@@ -46,7 +47,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--refresh-index", action="store_true", help="仅从本机中文版剧本更新公开离线索引")
     mode.add_argument("--from-index", action="store_true", help="使用仓库索引构建至 output/ci，无需安装游戏")
+    parser.add_argument("--include-key", type=Path, metavar="PATH",
+                        help="将校验通过的 hadp_key_full.bin 一并打入 Windows ZIP 根目录")
     options = parser.parse_args()
+    if options.refresh_index and options.include_key:
+        parser.error("--include-key 不能与 --refresh-index 同时使用。")
     if options.refresh_index:
         snapshot = dict(generator=index_digest(), index=build_guide_index()[0])
         content = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
@@ -55,6 +60,7 @@ def main():
         return
     if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64") or sys.maxsize < 2**32:
         sys.exit("请使用 Windows x64 和 64 位 Python 构建。")
+    key_bytes = load_key_file(options.include_key) if options.include_key else None
     work = ROOT / "output/exe-build"
     release = ROOT / "output" / ("ci" if options.from_index else "v" + VERSION)
     work.mkdir(parents=True, exist_ok=True)
@@ -82,8 +88,12 @@ def main():
         z.write(python / "LICENSE.txt", "licenses/Python.txt")
         z.writestr("licenses/Tcl-Tk.txt", tcl_tk_license(python))
         z.write(dist.locate_file(license_file), "licenses/PyInstaller.txt")
+        if key_bytes is not None:
+            z.writestr("hadp_key_full.bin", key_bytes)
     for output in (html, archive):
         print(output.name, output.stat().st_size, hashlib.sha256(output.read_bytes()).hexdigest())
+    if key_bytes is not None:
+        print("已将 hadp_key_full.bin 写入压缩包根目录。")
 
 
 if __name__ == "__main__":

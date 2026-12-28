@@ -21,7 +21,7 @@ function openPreview(r){
   if(!$('previewDialog').open)$('previewDialog').showModal()
 }
 
-function focusLocation(r,keepPin=false,keepZoom=true){
+function focusLocation(r,keepPin=false){
   if(!isLocated(r))return;
   if(r.live){followLiveNode(r.nodeId,true);return}
   stopLive();
@@ -29,7 +29,7 @@ function focusLocation(r,keepPin=false,keepZoom=true){
   renderStatus();
   for(const id of ['previewDialog','saveOverview'])if($(id).open)$(id).close();
   $('actor').value='';$('query').value='';onlyBooks=false;
-  jumpOnAtlas(r.nodeId,{keepZoom});
+  jumpOnAtlas(r.nodeId);
 }
 
 // A single position marker follows the selected version, even for shared nodes.
@@ -91,10 +91,11 @@ function applyLocations(records,warning=''){
     isLocated(row)&&saveGame(row)===selected().game&&!document.querySelector('dialog[open]');
   renderStatus();
   if(center){
-    const savedZoom=first?null:zoom;
-    current=row.nodeId;full=true;$('actor').value='';render();
-    if(savedZoom!==null&&zoom!==savedZoom){zoom=savedZoom;placeWorld()}
-    locate(true,savedZoom!==null)
+    current=row.nodeId;full=true;$('actor').value='';
+    if(plan)plan.chosen=null;
+    render({keepZoom:!first});
+    if(!first)autoView=false;
+    locate(first)
   }else if(view!=='trial')render();
   else {renderList();updateBaseMenu()}
   if($('saveOverview').open)showSaveRows();

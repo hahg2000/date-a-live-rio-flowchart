@@ -14,7 +14,7 @@ from runtime_paths import FROZEN, ROOT, SETTINGS, ScriptUnavailable, read_script
 from story_index import PREVIEW_SCRIPT, publish, write_atomic
 
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 
 def serve(stack, server):
@@ -91,12 +91,23 @@ class Launcher:
         else:
             self.script_status.set("中文版剧本 · 版本匹配")
             self.status.set("打开流程图后自动同步存档。实时跟随不需要存档掩码。")
-            location = "EXE 旁" if FROZEN else "项目根目录"
-            self.sync.set(f"存档同步和模板功能需要在{location}放置已有的 hadp_key_full.bin。")
+            self.sync.set(self.key_hint())
         self.buttons["guide"].configure(text="打开离线手册" if error else "打开流程图")
         for name in ("live", "assistant"):
             blocked = error and name not in self.services
             self.buttons[name].configure(state="disabled" if blocked else "normal")
+
+    @staticmethod
+    def key_hint():
+        from watch_saves import load_key
+        try:
+            load_key()
+        except FileNotFoundError:
+            location = "EXE 旁" if FROZEN else "项目根目录"
+            return f"存档同步和模板功能需要在{location}放置已有的 hadp_key_full.bin。"
+        except (OSError, ValueError) as exc:
+            return f"无法使用 hadp_key_full.bin：{exc}"
+        return "已检测到 hadp_key_full.bin，存档同步和模板功能可用。"
 
     def choose(self, name):
         if self.services or self.prepared:

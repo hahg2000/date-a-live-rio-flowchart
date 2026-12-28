@@ -413,7 +413,7 @@ function stamp(t){
   const d=new Date(t), p=x=>String(x).padStart(2,'0');
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+[d.getHours(),d.getMinutes(),d.getSeconds()].map(p).join(':');
 }
-function render(){
+function render({keepZoom=false}={}){
   const rows=view==='guide'&&live.row?[...exportedPositions,live.row]:exportedPositions;
   revealed=spoiler&&view!=='trial'?collectHistory(rows,marks):null;
   $('riskLegend').hidden=!!revealed;
@@ -424,7 +424,7 @@ function render(){
     if(view!=='trial')persist();
     render();if(view==='trial'&&trialBases[i])locate(true)
   })));
-  renderList();drawAtlas()
+  renderList();drawAtlas(keepZoom)
 }
 $('query').oninput=()=>{tocAllMode='auto';renderList()};
 $('tocCollapse').onclick=()=>{

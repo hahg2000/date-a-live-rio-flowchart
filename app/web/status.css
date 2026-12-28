@@ -25,7 +25,8 @@
 #saveStatus #statusSlot{width:calc(100% - 28px);margin-block:var(--s8) var(--s10);padding:var(--s7);font-size:13px}
 #liveNotice{margin:calc(-1 * var(--s3)) var(--s14) var(--s8);padding:var(--s4) var(--s8);color:var(--notice-ink);background:var(--notice-bg);border-radius:var(--r7)}
 
-#statusBody{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent;overscroll-behavior:contain;padding:0 var(--s14) var(--s14);font-size:13px;overflow-wrap:anywhere}
+#statusBody,#saveRows{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent;overscroll-behavior:contain}
+#statusBody{padding:0 var(--s14) var(--s14);font-size:13px;overflow-wrap:anywhere}
 .save-identity{display:grid;gap:var(--s3);padding:var(--s10) var(--s11);background:var(--identity-bg);border:1px solid var(--identity-edge);border-radius:var(--r11)}
 .save-identity strong{color:var(--live-ink)}
 .save-identity .row{gap:var(--s6);margin-top:var(--s4)}

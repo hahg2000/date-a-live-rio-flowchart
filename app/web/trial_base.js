@@ -92,13 +92,13 @@ if(trialBaseSelect)trialBaseSelect.onchange=e=>{
   clearTrial(g);setBase(g,base);
   if(!base&&g===1)round=0;
   $('actor').value='';$('query').value='';onlyBooks=false;
-  saveRun();jumpOnAtlas(base?.nodeId||byGame(g)[0].id,{keepZoom:true});
+  saveRun();jumpOnAtlas(base?.nodeId||byGame(g)[0].id);
   notify(base?'已从存档 #'+slotLabel(base)+' 继续推演，路线上下节点均可自由点选。':'已切回空白存档。')
 };
 const trialBaseJump=$('baseJump');
 if(trialBaseJump)trialBaseJump.onclick=()=>{
   const base=trialBases[selected().game];
-  if(base)jumpOnAtlas(base.nodeId,{keepZoom:true})
+  if(base)jumpOnAtlas(base.nodeId)
 };
 
 function paintBase(g){
