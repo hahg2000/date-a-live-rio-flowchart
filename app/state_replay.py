@@ -13,7 +13,7 @@ import struct
 
 from save_metadata import FLAG_BITS
 from stsc import (A2, COMPARE, LOCAL, PRM, RUNTIME, SYSTEM, TEMP, U32,
-                  instructions, iter_refs, parse_if)
+                  instructions, iter_refs, parse_if, parse_switch)
 from story_index import normalize
 
 ENTRY = 0x3C
@@ -160,19 +160,7 @@ class ReplayEngine:
         data = self.script_data(script)
         cache = data.setdefault("switches", {})
         if pc not in cache:
-            block = data["block"]
-            ref, count = struct.unpack_from("<IH", block, pc + 1)
-            default = bool(count & 0x8000)
-            size = count & 0x7FF if default else count
-            fallback = pc + 7 + size * 8
-            cases = {}
-            for i in range(size):
-                key, target = struct.unpack_from("<iI", block, pc + 7 + i * 8)
-                if default and i == size - 1:
-                    fallback = target
-                else:
-                    cases.setdefault(key, target)
-            cache[pc] = (ref, cases, fallback)
+            cache[pc] = parse_switch(data["block"], pc)
         return cache[pc]
 
     def preload_menu_choices(self, script, show_path_pc):

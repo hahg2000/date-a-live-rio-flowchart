@@ -2,6 +2,7 @@
 // above or below it remains editable.
 const trialKey=portable?'dal-trial-offline-v1':'dal-trial-v1';
 const firstSlots=[1,2,3].flatMap(d=>[firstMap(d,1),firstMap(d,2)]);
+const trialRules=data.trialRules;
 const answers=new Map(),sidePicks=new Set();
 let round=0,lastAction='';
 const origin=new Map(),nestedMenu=new Map(),phase=new Map();
@@ -102,7 +103,10 @@ function changeTrial(id,i){
   lastAction=same?'已回到这次选择之前':Number.isFinite(cut)?'已改选，后续重新推演':'';
   saveRun();renderList();decorate();
 }
-$('explain').onclick=()=>$('pointsHelp').showModal();
+$('explain').onclick=()=>{
+  for(const [key,info] of Object.entries(unlockInfo))$(key+'Help').textContent=info.goal+info.route;
+  $('pointsHelp').showModal()
+};
 $('restart').onclick=()=>{
   const g=selected().game;
   clearTrial(g);
@@ -202,24 +206,55 @@ function scoring(slots,cast){
   }
   return {points,complete,unresolved}
 }
+// Forward-only projection of day04_mp1. The ranking scratch counters and
+// candidates are private, never applied to the selected save or its evidence.
+function rankCandidates(scores,gate,variant){
+  if(!scores.every(Number.isInteger)||gate==null)return firstCast.map(()=>null);
+  // A blank trial has no Prm[28]. Only rule out candidates absent in every order.
+  const variants=variant==null?[0,1,2,3]:[variant];
+  const results=variants.map(order=>{
+    let state=[...scores,order,gate],pc=trialRules.rankStart;
+    while(trialRules.rank[pc]){
+      const [test,yes,no]=trialRules.rank[pc];
+      if(!test){state=dagApply(state,yes);pc=no;continue}
+      const value=dagTest(test,state);
+      pc=test[0]==='r'?(yes[value]??no):(value?yes:no)
+    }
+    return state.slice(7,12)
+  });
+  return firstCast.map((_,i)=>results.every(row=>row[i]===results[0][i])?!!results[0][i]:null)
+}
+// At day02_02 the switch still needs Prm[8] = 6. Only rule out a visit
+// if every compiled exit overwrites that value, irrespective of its answer.
+function replacesRinne(visit){
+  const dag=transitionDag();
+  if(!visit||!dag)return false;
+  const exits=dag.transitions[visit.to||visit.event]?.filter(([to])=>to==='1st/day02_02');
+  const actor=dag.prmFields.indexOf(8);
+  return exits?.length>0&&exits.every(([,,,ops])=>ops.some(([op,k,v])=>op==='='&&k===actor&&v!==6))
+}
 function firstState(){
   const {points,complete,unresolved}=scoring(firstSlots,firstCast);
-  const blocked={},ranked={},stops={},cast=round?firstCast:firstCast.slice(0,3);
-  if(!round)for(const a of firstCast.slice(3))ranked[a]='首轮尚未开放';
-  if(round<2)ranked['凛祢']='需先集齐五人好结局和 FLAG';
+  const blocked={},stops={};
+  const locks=roundLocksFromRow({flags_8100:trialRoundFlags()})||{};
+  const ranked={...locks};
   const base=trialBases[1],flags=base?.flags_8100;
   if(base&&base.prm[10]>=4&&flags.slice(22,27).includes(1)){
     for(const [i,a] of firstCast.entries())if(!flags[22+i])ranked[a]='基点存档中未列入 6/29 候选';
-  }else if(complete===6){
-    // 6/29 keeps two contenders on the first pass, three subsequently.
-    // Ties and the fallback for nonpositive scores depend on other flags.
-    const count=round?3:2;
-    for(const a of cast){
-      if(cast.filter(b=>points[b]>Math.max(points[a],0)).length>=count)
-        ranked[a]='前六次约会中，其他角色的分数更高';
-    }
+  }else if(complete===6&&!unresolved){
+    const candidates=rankCandidates(firstCast.map(a=>points[a]),trialRoundFlags()[29],base?.prm[28]);
+    firstCast.forEach((a,i)=>{
+      if(candidates[i]===false)ranked[a]??='按前六次约会得分与补位顺序，未列入 6/29 候选'
+    })
   }
   Object.assign(blocked,ranked);
+  const first=selectedMap(firstMap(1,1)),second=selectedMap(firstMap(2,1));
+  const missedFirst=first?first.actor!=='凛祢':base?.prm[10]>=2&&flags[32]===0;
+  const missedSecond=second?second.actor!=='凛祢':base?.prm[10]>=3&&flags[33]===0;
+  const dayTwoLock=missedFirst?'需先在 6/26 · 地图 1 选择教室 · 凛祢':'';
+  if(dayTwoLock)blocked['凛祢']??=dayTwoLock;
+  else if(missedSecond)blocked['凛祢']??='需在 6/27 · 地图 1 选择楼梯平台 · 凛祢';
+  else if(replacesRinne(selectedMap(firstMap(2,2))))blocked['凛祢']??='6/27 · 地图 2 改变了晚间角色，无法进入凛祢线';
   const d4=[selectedMap(map4a),selectedMap(map4b)],d5=selectedMap(map5);
   for(const a of firstCast){
     const m=a==='折纸'?1:0,i=firstCast.indexOf(a);
@@ -237,7 +272,7 @@ function firstState(){
     // cannot establish that the Friday route failed.
     if(!indices.includes(answers.get(id)))continue;
     const n=lookup.get(id);
-    if(s.includes('RINNE')&&round<2)continue;
+    if(s.includes('RINNE')&&(/^(day03|day05|day06)/.test(s)?blocked['凛祢']:locks['凛祢']))continue;
     if(!end||phase.get(id)<end.phase)end={id,phase:phase.get(id),text:n.chapter+' · '+nodeName(n)+' 进入独立 BE'}
   }
   if(d5&&d5.event.startsWith('1st/day04_')&&(!end||end.phase>550))
@@ -248,7 +283,7 @@ function firstState(){
   }
   const arrived=firstCast.find(a=>!blocked[a]&&stops[a]);
   let text='前期选别人不会直接锁线，先看 6/29 能约到谁。';
-  if(complete===6)text='已记录前六次约会。分数相同或不足时，候选人以游戏为准。';
+  if(complete===6)text='已记录前六次约会。补位顺序未知时保留所有可能的候选人。';
   if(d4[0]||d4[1]){
     const viable=firstCast.filter(a=>!blocked[a]);
     text=viable.length?'6/29 仍可能进入：'+viable.join('、')+'。6/30 还要选对应约会。':'6/29 两次约会没有接上常规个人线。可改选约会地点。'
@@ -261,10 +296,10 @@ function firstState(){
       '6/30 已选'+d5.text+'，还要核对 6/29 的对应约会。';
   }
   if(arrived)text=arrived+'线 · '+stops[arrived]+'（须已进入该线）';
-  if(round===2&&answers.get(id1('day06_RINNE1b'))===1)text='凛祢线 · 真结局（须已进入该线）';
+  if(!blocked['凛祢']&&answers.get(id1('day06_RINNE1b'))===1)text='凛祢线 · 真结局（须已进入该线）';
   if(end)text=end.text+'。可改选其他答案。';
   if(unresolved)text+=' 有 '+unresolved+' 项历史选择无法从该档确认，仍保留原档分数。精确试算请切回「空白存档」。';
-  return {blocked,ranked,end,stops,text,points,complete,unresolved}
+  return {blocked,ranked,locks,dayTwoLock,end,stops,text,points,complete,unresolved}
 }
 const endingMenus=secondCast.map((_,i)=>nodes.filter(n=>n.endingThreshold&&n.id.startsWith('2nd/60'+(i+1)+'_')));
 function personalOutcome(i){
@@ -290,34 +325,48 @@ function personalOutcome(i){
   const result=total>=limit?'好结局':total+unknown<limit?'普通':'尚可分流';
   return {total,limit,unknown,result}
 }
+const secondRoute=scores=>scores.findIndex((score,i)=>score>=trialRules.entry[i]);
 function secondState(){
   const {points,complete,unresolved}=scoring(secondMaps,secondCast),blocked={};
   const remaining=4-complete;
   const base=trialBases[2];
-  if(answers.get(id2('608_11_21'))===0||base&&lookup.get(base.nodeId).chapter==='或守路线'&&baseHistory(id2('608_11_21'))){
+  const choice=answers.get(id2('608_11_21'));
+  const maria=mariaStage(scriptPath(base?.script||''));
+  const locked=!maria&&base?.flags_8100[mariaFlag]===0;
+  if(!locked&&(choice===0||choice==null&&maria==='route')){
     for(const a of secondCast)blocked[a]='选择了或守独立线';
   }else{
-    for(const a of secondCast)if(points[a]+remaining<=2)blocked[a]='剩余约会全部加分也不足 3 点';
-    if(answers.get(id2('608_11_21'))===1||baseHistory(id2('608_11_21')))blocked['或守']='已回到共通线';
+    const first=secondRoute(secondCast.map(a=>points[a]));
+    secondCast.forEach((a,i)=>{
+      if(first>=0&&i>first)blocked[a]=secondCast[first]+'已达入线分，剧本优先判定该角色';
+      else if(points[a]+remaining<trialRules.entry[i])blocked[a]='剩余约会全部加分也不足 '+trialRules.entry[i]+' 点'
+    });
+    if(locked)blocked['或守']=unlockInfo.maria.label+'，此档未开放鞠亚线';
+    else if(choice===1)blocked['或守']='已回到共通线';
+    else if(!maria&&baseHistory(id2('608_11_21')))blocked['或守']='基线存档已在其他路线';
     const line=base?.script.match(/^2nd\/60([1-7])_/);
     if(line)secondCast.forEach((a,i)=>{if(i+1!==Number(line[1]))blocked[a]='基点存档已经进入其他个人线'})
   }
   const endings=Object.fromEntries(secondCast.map((actor,i)=>[actor,personalOutcome(i)]));
   const actor=secondCast.find((_,i)=>current.startsWith('2nd/60'+(i+1)+'_'));
   const route=endings[actor];
-  let text='前四天的地图约会会影响入线。常规个人线的路线分须大于 2。';
+  let text='前四天的地图约会决定入线。按角色顺序，首位路线分达到 '+trialRules.entry[0]+' 分的角色入线。';
   if(route&&!blocked[actor]&&current!==id2('606_20_00')){
     text=actor+'线 · 结局分 '+route.total+'，好结局门槛 '+route.limit+' 分。还剩 '+route.unknown+' 组计分选项未选。';
     if(route.result!=='尚可分流')text+=' 推演为'+(route.result==='普通'?'普通结局':'好结局')+'。'
   }
   if(unresolved)text+=' 有 '+unresolved+' 项历史改选未被该档推导，无法替换旧分而仍保留原档分数。';
-  return {blocked,points,complete,endings,text,unresolved}
+  return {blocked,points,complete,endings,text,unresolved,locked}
 }
 function historicalDelta(id){
   if(!baseHistory(id))return answers.get(id);
   if(!overridesBase(id))return 0;
   const old=baseStates[3]?.known.get(id);
   return old===undefined?0:answers.get(id)-old
+}
+function thirdEnding(a,b){
+  const [rio,maria]=trialRules.endings;
+  return b>=rio?0:a>=maria?1:2
 }
 function thirdState(){
   const base=trialBases[3];
@@ -330,9 +379,8 @@ function thirdState(){
     if(d!==0)goals.add('独立 BE');
     if(d!==1){
       if(e!==1)goals.add('真结局');
-      const rio=base?base.prm[523]+x+y+z>3:x+y+z>=3;
-      const maria=base?base.prm[522]+y>1:y;
-      if(e!==0)goals.add(rio?'鞠奈结局':maria?'或守结局':'凛绪与凛祢');
+      const end=thirdEnding((base?.prm[522]??0)+y,(base?.prm[523]??0)+x+y+z);
+      if(e!==0)goals.add(['鞠奈结局','或守结局','凛绪与凛祢'][end]);
     }
   }
   return {blocked:{},goals,text:(base?'存档推演':'攻略推演')+'　'+[...goals].join(' / ')}
@@ -347,8 +395,9 @@ function invalidChoice(id,i,run=stateFor(lookup.get(id).game)){
     if(n.map&&v.actor){
       const rl=optionRoundLock(id,i,trialRoundFlags());
       if(rl)return rl;
+      if(v.actor==='凛祢'&&stem(n).startsWith('day02_'))return run.dayTwoLock;
       const rr=run.ranked?.[v.actor];
-      if(rr&&!roundLockText.test(rr))return rr;
+      if(phase.get(id)>=400&&rr&&!run.locks[v.actor])return rr;
     }
     if(id===map5){
       const previous=selectedMap(v.actor==='折纸'?map4b:map4a),base=trialBases[1];
@@ -370,6 +419,7 @@ function invalidChoice(id,i,run=stateFor(lookup.get(id).game)){
       if(parentProblem)return parentProblem
     }
   }
+  if(n.game===2&&data.roundGates[id]?.includes(mariaFlag)&&(run.locked||id!==id2('608_11_21')))return run.blocked['或守'];
   if(n.game===2&&/^60[1-7]/.test(stem(n))&&stem(n)!=='606_20_00')return run.blocked[secondCast[Number(stem(n)[2])-1]];
   if(n.game===3&&id===id3('904_02_01')&&answers.get(id3('903_02_01'))===1)return '第 3 天已提前结束';
   return ''
@@ -379,13 +429,24 @@ function pickTrial(n,i){
   if(view!=='trial'||beforeBase(n.id))return;
   if(!n.items[i].side){changeTrial(n.id,i);return}
   const k=n.id+':'+i;
+  const problem=sideLimitReason(n,k);
+  if(problem){notify(problem);return}
   if(sidePicks.has(k))sidePicks.delete(k);else sidePicks.add(k);
   current=n.id;saveRun();renderList();decorate()
 }
-const roundLockText=/^(首轮尚未开放|需先集齐五人好结局和 FLAG)/;
+function sideLimitReason(n,k){
+  if(sidePicks.has(k))return '';
+  const [counter,limit]=trialRules.sides[n.id],base=trialBases[n.game];
+  const known=baseStates[n.game]?.evidence;
+  if(known?.has(k))return '基线存档已确认这次支线';
+  const sameMap=key=>key.startsWith(n.id+':')&&n.items[key.split(':')[1]]?.side;
+  const inferred=known?[...known.keys()].filter(sameMap).length:0;
+  const used=Math.max(inferred,base?.nodeId===n.id?base.prm[counter]??0:0);
+  return used+[...sidePicks].filter(sameMap).length>=limit?'这张地图最多进行 '+limit+' 次支线':''
+}
 function trialRoundFlags(){
   const base=trialBases[1];
-  if(base&&Array.isArray(base.flags_8100))return base.flags_8100;
+  if(base?.flags_8100?.length>=30)return base.flags_8100;
   const f=[];f[28]=round>=2?1:0;f[29]=round>=1?1:0;return f
 }
 function isCommonSceneCard(p){
@@ -398,9 +459,8 @@ function isCommonSceneCard(p){
 function actorRankedReason(p,run){
   const r=p.who&&run.ranked?.[p.who];
   if(!r)return '';
-  const base=trialBases[1];
-  if(base&&p===positionOf(base.nodeId))return '';
-  if(roundLockText.test(r))return cardRoundLock(p,trialRoundFlags())?r:'';
+  if(run.locks[p.who])return cardRoundLock(p,trialRoundFlags())?r:'';
+  if(p.placeMaps?.some(id=>phase.get(id)<400)||p.ids.some(id=>phase.get(id)<400))return '';
   return isCommonSceneCard(p)?'':r
 }
 function blockedReason(p,run){
@@ -416,6 +476,7 @@ function blockedReason(p,run){
   if(n.game===1){
     if(run.end&&phase.get(n.id)>run.end.phase)return run.end.text;
     const r1=actorRankedReason(p,run);if(r1)return r1;
+    if(p.who==='凛祢'&&p.placeMaps?.some(id=>id.startsWith('1st/day02_')))return run.dayTwoLock;
     if(p.lastMap&&run.blocked[p.who]&&!selectedMap(map5)&&!mapEvents(map5,p.who).some(v=>v.event.startsWith('1st/day04_')))return run.blocked[p.who];
     if(p.who&&/^day0[57]_/.test(stem(n))&&!p.lastMap){
       if(run.blocked[p.who])return run.blocked[p.who];
@@ -424,6 +485,7 @@ function blockedReason(p,run){
     if(p.who==='凛祢'&&stem(n).startsWith('day0')&&phase.get(n.id)>300)return run.blocked['凛祢']||'';
   }
   if(n.game===2&&/^60/.test(stem(n))&&stem(n)!=='606_20_00'){
+    if(n.id===id2('608_11_21')&&!run.locked)return '';
     if(run.blocked[p.who])return run.blocked[p.who];
     const sister=answers.get(id2('606_13_50'));
     if(sister===1&&n.id===id2('606_13_50',1)||sister===0&&n.id===id2('606_13_23'))return '已选择另一位姐妹'
@@ -460,8 +522,12 @@ function paintTrial(){
   $('runtext').textContent=(lastAction?lastAction+'　':'')+(problem?target+'线排除 · '+problem:run.text);
   $('runtext').title='本轮推演 · 已记录 '+count+' 项。改选会清除该分歧之后的选择。';
   lastAction='';
+  paintTrialCards(plan,run)
+}
+function paintTrialCards(plan,run){
+  const origin=paintBaseLabel(plan);
   for(const p of plan.items){
-    const why=blockedReason(p,run);p.blocked=!!why;
+    const why=p===origin?'':blockedReason(p,run);p.blocked=!!why;
     const card=p.el;
     card.classList.toggle('ruledout',!!why);
     if(why){card.setAttribute('data-reason',why);card.title=why}
@@ -478,7 +544,7 @@ function paintTrial(){
         if(!known)b.title='当前节点不可选。';
         continue
       }
-      const msg=v.side?'':invalidChoice(id,i,run);
+      const msg=v.side?sideLimitReason(n,id+':'+i):invalidChoice(id,i,run);
       b.classList.toggle('conflict',!!msg);
       const inferredNote=known?b.title.split('\n')[0]:'';
       b.title=msg?[msg,b.dataset.note].filter(Boolean).join('\n')

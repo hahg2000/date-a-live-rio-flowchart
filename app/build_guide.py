@@ -334,13 +334,14 @@ def build_guide_index():
         locations = sorted({f"{u['script']}@{u['pc']} {u['reason']}" for u in transition_dag["unsupported"]})
         print("[transition] 尚未覆盖的脚本位置 " + "、".join(locations),
               file=sys.stderr)
-    round_gates = analyze_round_gates(nodes, transition_dag)
+    trial_rules = story.conditions.trial_rules(nodes)
+    round_gates = analyze_round_gates(nodes, transition_dag, maria_flag=trial_rules["unlocks"]["maria"]["local"])
     endings = _ENDING_CACHE.get(pck_sha + ":endings")
     if endings is None:
         endings = analyze_endings({**blocks, "memory": memory}, nodes)
         _ENDING_CACHE[pck_sha + ":endings"] = endings
     params = {str(p["index"]): p["meaning"] for p in mapping["parameters"]}
-    return dict(nodes=nodes, params=params, transitionDag=transition_dag,
+    return dict(nodes=nodes, params=params, trialRules=trial_rules, transitionDag=transition_dag,
                 roundGates=round_gates, endingRules=endings), story
 
 
@@ -397,7 +398,7 @@ def read_index():
     if not FROZEN and snapshot["generator"] != index_digest():
         raise ValueError("离线索引已过期，请在装有游戏的电脑运行 python app/package_windows.py --refresh-index")
     index = snapshot["index"]
-    if set(index) != {"nodes", "params", "transitionDag", "roundGates", "endingRules"} or not index["nodes"]:
+    if set(index) != {"nodes", "params", "trialRules", "transitionDag", "roundGates", "endingRules"} or not index["nodes"]:
         raise ValueError("离线索引字段异常，请重新生成或下载手册。")
     return index
 

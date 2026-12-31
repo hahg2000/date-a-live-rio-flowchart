@@ -4,7 +4,8 @@ The guide/trial views must NOT grey a card just because its actor label is a
 round-gated character (凛祢 / 琴里 / 狂三). Common-route content that merely
 features them — e.g. the 6/27 cheer scene 1st/day02_RINNE0 — is reachable in a
 first playthrough. Only nodes whose real entry needs 0x8100[28] (凛祢 route) or
-0x8100[29] (琴里 / 狂三 route) are round-locked.
+0x8100[29] (琴里 / 狂三 route) are round-locked in the first title. The second
+title restores its Maria gate at the start of the run.
 
 The result maps a decision key to the list of required 0x8100 bits:
   * "mapId:optionIndex" for a gated map place;
@@ -45,7 +46,7 @@ def _gate_reach(early_rules):
     return bygate
 
 
-def analyze_round_gates(nodes, early_rules):
+def analyze_round_gates(nodes, early_rules, *, maria_flag=None):
     bygate = _gate_reach(early_rules)
     all_early = set().union(*bygate.values()) if bygate else set()
 
@@ -63,6 +64,9 @@ def analyze_round_gates(nodes, early_rules):
     gates = {}
     cheer_scenes = {r + "#scene" for r in CHEER_ROUTES}
     for n in nodes:
+        if maria_flag is not None and n["id"].startswith(("2nd/608_", "2nd/609_")):
+            gates[n["id"]] = [maria_flag]
+            continue
         if n.get("game") != 1:
             continue
         nid = n["id"]

@@ -102,22 +102,22 @@ class TransitionDagTests(unittest.TestCase):
         m = self.run_vm(prefix + [3, 4])
         self.assertEqual(m.state["prm"][25], 2)
         res = self.solve(m)
-        # 6/27 overwrites the prior location pair. All 135 day-one
+        # 6/27 overwrites the prior location pair. All 75 day-one
         # orders without Ryouko are indistinguishable at this point.
-        self.assertEqual(res["paths"], 135)
+        self.assertEqual(res["paths"], 75)
         self.assertEqual(res["ambiguity"]["1st/day01_mp1#0"],
-                         dict(paths=135, options=3, visited=119))
+                         dict(paths=75, options=3, visited=65))
         for i in (3, 4):
             self.assertIn("1st/day02_mp2#0:" + str(i), res["evidence"])
         m = self.run_vm(prefix + [9, 10, 0])
         self.assertEqual(m.state["prm"][1], 0)
-        self.assertEqual(self.solve(m)["paths"], 135)
+        self.assertEqual(self.solve(m)["paths"], 75)
 
     def test_multiple_orders_do_not_count_visits_as_distinct_selections(self):
-        m = self.run_vm([1, 1, 0, 0, 1, 4, 5, 6])
+        m = self.run_vm([1, 1, 0, 0, 1, 4, 5])
         res = self.solve(m)
-        self.assertEqual(res["paths"], 2 * 135)
-        for i in (4, 5, 6):
+        self.assertEqual(res["paths"], 75)
+        for i in (4, 5):
             self.assertIn("1st/day02_mp1#0:" + str(i), res["evidence"])
         self.assertNotIn("1st/day02_mp1#0", res["ambiguity"])
 
@@ -228,14 +228,28 @@ class TransitionDagTests(unittest.TestCase):
                     checked += 1
         self.assertEqual(checked, 8)
 
-    def test_day_one_swap_and_overnight_clear(self):
-        m = self.run_vm([4, 5, 6])
+    def test_per_map_side_limit(self):
+        for gate, prefix, choices in [(0, [], [4, 5, 6]), (0, [1, 1], [6, 9, 5]),
+                                      (0, [1, 1, 0, 0, 1], [4, 5, 6]),
+                                      (3, self.morning+[1, 2], [4, 5, 6])]:
+            with self.subTest(prefix=prefix):
+                m = self.run_vm(prefix+choices[:2], gate)
+                self.assertGreater(self.solve(m)["paths"], 0)
+                with self.assertRaises(ReplayError) as error:
+                    self.run_vm(prefix+choices, gate)
+                self.assertEqual(error.exception.code, "map_option_unreachable")
+                counter = 25 if m.frontier["node_id"].endswith("mp2#0") else 24
+                m.state["prm"][counter] = 3
+                self.assertEqual(self.solve(m)["paths"], 0)
+
+    def test_day_one_order_and_overnight_clear(self):
+        m = self.run_vm([4, 5])
         r = self.solve(m)
-        self.assertEqual(r["paths"], 2)
-        self.assertEqual(set(r["evidence"]), {f"1st/day01_mp1#0:{i}" for i in (4, 5, 6)})
+        self.assertEqual(r["paths"], 1)
+        self.assertEqual(set(r["evidence"]), {f"1st/day01_mp1#0:{i}" for i in (4, 5)})
         m = self.run_vm([4, 1, 1, 6, 0, 0])
         r = self.solve(m)
-        self.assertEqual(r["paths"], 141)
+        self.assertEqual(r["paths"], 29)
         self.assertIn("1st/day01_mp2#0:6", r["evidence"])
         for n in (1, 2):
             self.assertNotIn(f"1st/day01_mp{n}#0:4", r["evidence"])
@@ -353,8 +367,8 @@ class TransitionDagTests(unittest.TestCase):
             self.assertFalse(any("_mp" in k and "day03" in k for k in res["evidence"]))
 
     def test_day_three_overnight_factor_matches_unfactored_dp(self):
-        for prefix, tail in [(self.morning, [4, 5, 6, 3, 0, 1, 7, 2, 0]),
-                             ([4, *self.morning[:4], 8, *self.morning[4:]], [9, 6, 7]),
+        for prefix, tail in [(self.morning, [4, 5, 3, 0, 1, 7, 2, 0]),
+                             ([4, *self.morning[:4], 8, *self.morning[4:]], [9, 6]),
                              (self.morning, [3, 0, 1, 5, 7])]:
             m = self.run_vm(prefix + [1, 2] + tail, 3, 1)
             fast = self.solve(m)

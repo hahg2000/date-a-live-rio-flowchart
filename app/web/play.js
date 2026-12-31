@@ -32,13 +32,22 @@ function endingOptionNote(n,i){
 }
 const roundActorByCode={KURUMI:'狂三',KOTORI:'琴里',RINNE:'凛祢'};
 const companionCast=['十香','四糸乃','琴里','折纸','狂三'];
+const mariaFlag=data.trialRules.unlocks.maria.local;
+const roundReasons={28:unlockInfo.rinne.label,29:'首轮尚未开放',[mariaFlag]:unlockInfo.maria.label};
+// The entrance scene contains both answers. Only a subsequent Maria
+// script proves the route, even if the nearest menu is already behind us.
+function mariaStage(script){
+  if(!/^2nd\/60[89]_/.test(script))return '';
+  return /^2nd\/608_1[01]_/.test(script)?'menu':'route'
+}
 // Same playthrough gates as the trial view, read from the active save slot.
 function roundLocksFromRow(row){
-  const flags=Array.isArray(row?.flags_8100)?row.flags_8100:null;
+  const flags=roundGateFlags(row);
+  if(saveGame(row)===2)return flags?.[mariaFlag]===0?{'或守':roundReasons[mariaFlag]}:{};
   if(!flags||flags.length<30||flags[28]==null||flags[29]==null)return null;
   const locked={};
-  if(Number(flags[29])!==1){locked['狂三']='首轮尚未开放';locked['琴里']='首轮尚未开放'}
-  if(Number(flags[28])!==1)locked['凛祢']='需先集齐五人好结局和 FLAG';
+  if(Number(flags[29])!==1)locked['狂三']=locked['琴里']=roundReasons[29];
+  if(Number(flags[28])!==1)locked['凛祢']=roundReasons[28];
   return locked
 }
 function scoreButton(name,value,description,unavailable){
@@ -72,7 +81,9 @@ function paintGuideScores(row){
   })
 }
 function roundLockReason(n,optionIndex,locks){
-  if(!locks||!n||n.game!==1)return '';
+  if(!locks||!n)return '';
+  if(n.game===2&&data.roundGates[n.id]?.includes(mariaFlag))return locks['或守']||'';
+  if(n.game!==1)return '';
   if(n.map){
     const actor=n.items?.[optionIndex]?.actor;
     return actor&&locks[actor]||''
@@ -91,11 +102,21 @@ function roundLockReason(n,optionIndex,locks){
 // because its actor label is 凛祢/琴里/狂三. Common scenes (e.g. the 6/27 Rinne
 // cheer scene) are absent from data.roundGates and stay reachable.
 function roundGateFlags(row){
+  if(row?.flags_8100?.[0]===1||row?.script&&saveGame(row)!==plan?.game)return null;
   return Array.isArray(row?.flags_8100)?row.flags_8100:null
 }
+function missingRoundGate(key,flags){
+  const bit=data.roundGates?.[key]?.find(f=>flags[f]!=null&&Number(flags[f])!==1);
+  return bit?roundReasons[bit]+'（0x8100['+bit+']=1）':''
+}
 function cardRoundLock(p,flags){
-  const gates=(typeof data!=='undefined'&&data&&data.roundGates)||{};
   if(!flags||!p)return '';
+  // Some events have no menu or .pick in the overview. Check the actual
+  // places on both maps. A mixed group stays available if any place is open.
+  if(p.who&&p.places?.length){
+    const reasons=p.places.map(({id,i})=>optionRoundLock(id,i,flags));
+    return reasons.every(Boolean)?reasons[0]:''
+  }
   const keys=new Set();
   // Only an actor-specific card aggregates its picks; a whole-map hub (no who)
   // lists every place and must not be greyed just because some places are gated.
@@ -105,32 +126,19 @@ function cardRoundLock(p,flags){
   }
   for(const id of planNodeIds(p))keys.add(id);
   for(const k of keys){
-    const need=gates[k];
-    if(!need)continue;
-    for(const f of need){
-      if(Number(flags[f])!==1)
-        return f===28?'需先集齐五人好结局和 FLAG（0x8100[28]=1）':'首轮尚未开放（0x8100[29]=1）'
-    }
+    const reason=missingRoundGate(k,flags);
+    if(reason)return reason
   }
   return ''
 }
 function optionRoundLock(id,i,flags){
-  const gates=(typeof data!=='undefined'&&data&&data.roundGates)||{};
   if(!flags)return '';
-  const n=lookup.get(id);
-  const need=gates[n?.map?id+':'+i:id];
-  if(!need)return '';
-  for(const f of need){
-    if(Number(flags[f])!==1)
-      return f===28?'需先集齐五人好结局和 FLAG（0x8100[28]=1）':'首轮尚未开放（0x8100[29]=1）'
-  }
-  return ''
+  return missingRoundGate(lookup.get(id)?.map?id+':'+i:id,flags)
 }
 function jumpOnAtlas(id,card){
   if(plan)plan.chosen=card;
   current=id;
   if(view!=='trial')persist();
-  full=true;
   if(plan?.game!==selected().game)$('toc').replaceChildren();
   render({keepZoom:true});
   if(innerWidth<=820)stage.scrollIntoView({block:'center'});
@@ -243,7 +251,7 @@ function paintMarks(evidence,row=activeSave()){
   const trial=view==='trial',label=evidence.size?evidenceLabel(row):'';
   const roundLocks=trial?null:roundLocksFromRow(row);
   const edit=$('editSeen');
-  edit.hidden=view!=='guide'||!full;
+  edit.hidden=view!=='guide';
   if(edit.hidden)editingSeen=false;
   edit.setAttribute('aria-pressed',String(editingSeen));
   edit.textContent=editingSeen?'完成标记':'标记已看';
@@ -265,7 +273,7 @@ function paintMarks(evidence,row=activeSave()){
       const titleOnly=(!proof&&history?.titleOnly)||(revealed&&b.matches('.danger,.independent-be,.to-memory159'));
       const hidden=!canShow(node,option)&&!proof;
       if(!hidden)count++;
-      if(proof)hits.push(displayText(lookup.get(node).items[option].text)+' · '+proof);
+      if(proof)hits.push(optionText(n.items[option])+' · '+proof);
       b.classList.toggle('inferred',!!proof);
       b.classList.toggle('conflict',!!lockReason&&!proof);
       b.classList.toggle('concealed',hidden);
@@ -281,7 +289,7 @@ function paintMarks(evidence,row=activeSave()){
           : '6/26–6/28 推导 · 仅 '+ambiguity.visited+'/'+ambiguity.paths+' 种可行组合经过此节点，未唯一反推')
         : '';
       const notes=[reason,lockReason,ambiguityText,revealed?'':b.dataset.note].filter(Boolean).join('\n');
-      const name=hidden?b.dataset.unknown:titleOnly?displayText(n.items[option].text):directoryName(n)+' · '+b.dataset.label;
+      const name=hidden?b.dataset.unknown:titleOnly?optionText(n.items[option]):directoryName(n)+' · '+b.dataset.label;
       b.setAttribute('aria-label',[name,hidden?'':notes,action].filter(Boolean).join(' · '));
       b.title=hidden?name+' · '+action:[notes,(titleOnly?'':b.dataset.score||'')+action].filter(Boolean).join('\n')
     }
@@ -319,7 +327,8 @@ function answerButton(n,i,placeLabel=''){
   if(!n.map)b.append(el('b','letter',String.fromCharCode(65+i)));
   else b.classList.add('place-choice');
   const body=el('span','pick-body'), content=el('span','word');
-  fillDisplayWord(content,placeLabel||v.text);
+  const label=optionText(v);
+  fillDisplayWord(content,placeLabel||label);
   body.append(content);
   const tag=choiceTag(n,i);
   if(tag){
@@ -333,7 +342,7 @@ function answerButton(n,i,placeLabel=''){
   if(independentEnding(n.id,i))b.classList.add('independent-be');
   const note=endingOptionNote(n,i);
   if(note)b.dataset.note=note;
-  b.dataset.label=(displayText(v.text)+' '+tag).trim();
+  b.dataset.label=(label+' '+tag).trim();
   if(v.points!==undefined)b.dataset.score=(v.actor||nodeName(n).split(' · ')[0])+'路线分 '+(v.points>0?'+':'')+v.points+'。';
   return b
 }
@@ -346,11 +355,8 @@ function paintCaption(p){
   const cardIds=planNodeIds(p);
   const first=lookup.get(cardIds[0]);
   if(revealed){
-    if(p.placeMaps){
-      const places=p.placeMaps.flatMap(id=>lookup.get(id).items.flatMap((v,i)=>{
-        if(p.place!==undefined?i!==p.place:v.actor!==p.who)return [];
-        return canShow(id,i)?[v.text.split(' · ')[0]]:[]
-      }));
+    if(p.places){
+      const places=p.places.filter(v=>canShow(v.id,v.i)).map(v=>v.item.text.split(' · ')[0]);
       if(p.place!==undefined&&!places.length)title='地点 '+String(p.place+1).padStart(2,'0');
       sub=[...new Set(places)].join(' / ').replace('物理准备室 / 校门口 / 高台','物理准备室等 3 处');
     }
@@ -389,6 +395,7 @@ function inlineCard(p){
   if(p.who)box.style.setProperty('--tone',tones[actors.indexOf(p.who)]);
   const head=button('','in-head',()=>jumpOnAtlas(n.id,p));
   head.title='定位到此节点';
+  if(view==='trial'&&unlockInfo[p.check])head.title+='\n'+unlockInfo[p.check].goal+unlockInfo[p.check].route;
   const title=el('span','in-title');
   title.append(p.caption=document.createTextNode(p.title));
   if(map)title.append(el('span','map-progress'));
@@ -445,7 +452,7 @@ function expandInline(g){
     if(p.kind.includes('label')&&!p.kind.includes('map-name'))p.width=Math.max(138,p.width);
     if(p.ids.length||p.placeCard){
       const n=lookup.get(planNodeIds(p)[0]);
-      if(n.map&&!p.who&&p.place===undefined)p.width=g.game===3?790:g.game===2?1350:1250;
+      if(n.map&&!p.who&&p.place===undefined)p.width=g.game===3?1120:g.game===2?1350:1250;
       if(p.lastMap&&!n.map){
         const preferred=p.ids.find(id=>id.startsWith('1st/day05_'));
         if(preferred)p.ids=[preferred];

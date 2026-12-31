@@ -1,6 +1,17 @@
 // The overview groups events by day. The expanded atlas addresses the original
 // menu IDs directly so that existing bookmarks and choices stay unchanged.
 function displayText(value){return String(value??'').replace(/\u3000+/g,' ')}
+// The second title puts its cast code last, the third in the middle.
+// Keep the original place, actor and event keys intact for save matching.
+const sideNames={'08':'令音','09':'神无月',10:'殿町',11:'小珠',12:'燎子',
+  13:'亚衣她们',59:'亚衣她们',25:'真那',26:'美纪惠'};
+function optionText(item){
+  const text=displayText(item.text);
+  if(!item.side||item.actor)return text;
+  const event=item.event.split('_');
+  const name=sideNames[event[item.event.startsWith('2nd/')?2:1]];
+  return name?text+' · '+name:text
+}
 function fillDisplayWord(target,text){
   const value=displayText(text),parts=value.split(' · ');
   const clauses=(part)=>{
@@ -26,6 +37,18 @@ const tones=actors.map(name=>themeColor('hero-'+name));
 const wires={be:themeColor('wire-be'),main:themeColor('wire-neutral'),mix:themeColor('wire-mix'),
   highlight:themeColor('proof-dot'),flow:themeColor('flow-bg')};
 const firstCast=actors.slice(0,5), secondCast=actors.slice(0,7);
+const unlockInfo={
+  rinne:{
+    label:'五人 FLAG END 后重开',cast:firstCast,
+    goal:'五人各完成一次 FLAG END 后重新开始。无需集齐好结局。',
+    route:'7/2 来电选「接」获得 FLAG END。重开后，6/26 · 地图 1 选教室，6/27 · 地图 1 选楼梯平台。晚间须分到凛祢，6/27 · 地图 2 可选天宫塔。'
+  },
+  maria:{
+    label:'八个好结局后重开',cast:[...secondCast.slice(0,5),'耶俱矢','夕弦','美九'],
+    goal:'八人各完成一次好结局后重新开始。八舞姐妹分开计数，无需集齐普通结局。',
+    route:'从序章开始或跳过序章均可。专属菜单选「点头」进入鞠亚线，选「沉默」回到共通线。'
+  }
+};
 const scoreCast=[[],[...firstCast,'凛祢'],secondCast,[]];
 const chartCast=[[],scoreCast[1],[...secondCast,'或守'],[]];
 const scoreIndex=(game,i)=>(game===1?2:258)+i;
@@ -77,12 +100,13 @@ function consequence(n,i){
   }
   if(n.game===3){
     if(s==='903_02_01')return i?'独立 BE':'进入第 4 天';
-    if(s==='904_02_01')return i?'结合第 3 天选择分流':'满足前置条件可达真结局';
+    if(s==='904_02_01')return i?'按第 2、3 天选择分流':'真结局';
   }
   return '';
 }
-let full=true,plan=null,zoom=1,dx=0,dy=0,autoView=true;
+let plan=null,overviewPlan=null,zoom=1,dx=0,dy=0,autoView=true;
 const stage=$('stage'),world=$('world');
+const overviewDialog=$('overviewDialog'),overviewStage=$('overviewStage');
 const svgNS='http://www.w3.org/2000/svg';
 function diagram(w,h){
   const items=[],paths=[];
@@ -111,7 +135,8 @@ function diagram(w,h){
   }
   function split(a,row,style=''){for(const b of row)link(a,b,style,b.who)}
   function join(row,b,style=''){for(const a of row)link(a,b,style,a.who)}
-  function date(y,d,sub=''){label(64,y,d,sub,'date')}
+  // A navigation target does not make a date label a save or checkpoint node.
+  function date(y,d,sub='',target){label(64,y,d,sub,'date').target=target}
   function role(x,y,name,sub,ids,width=148,title=name){
     return box(x,y,title,sub,'role',ids,width,49,name)
   }
@@ -147,7 +172,7 @@ function firstAtlas(detail){
   const rinne=(y,t,s,ids)=>box(special,y,t,s,'special',ids,185,50,'凛祢');
   const branch=(y,head,ids,sub='')=>middle(y,head,ids,sub,'choice');
   let y=38;
-  date(y,'序章','共通线');
+  date(y,'序章','共通线',id1('start01'));
   let prev=middle(y,'序章 · 开始游戏',detail?id1('start01'):[id1('start01'),id1('start02')]);
   label(845,y,'首轮可攻略','十香 / 折纸 / 四糸乃');
   label(special,y,'后续周目','狂三 / 琴里 / 凛祢');
@@ -162,7 +187,7 @@ function firstAtlas(detail){
     let intro;
     if(d===1)intro=detail?null:prev;
     if(d===2){
-      const shared=middle(y+=detail?82:72,'6/26 · 地图 2 后的共通剧情','1st/day01_02#scene','','scene-card');
+      const shared=middle(y+=detail?82:72,'6/26 · 地图 2 后的共通剧情','1st/day01_02#scene','','scene-card',530,detail?222:268);
       join(prev,shared);prev=shared
     }
     if(d===2||d===3){
@@ -192,6 +217,7 @@ function firstAtlas(detail){
     }
     if(d===4&&!detail){
       const j=middle(y+=59,'约会事件汇合',[],'','ghost',530,150);
+      j.target=maps[0];
       join(prev,j);prev=j;
     }
     const rowAt=detail?2:1;
@@ -206,7 +232,7 @@ function firstAtlas(detail){
       y+=detail?84:68;
       if(detail)box(64,y,nodeName(lookup.get(map)),'','label map-name',[],66,23);
       else{
-        date(y-14,'6 / '+(25+d));
+        date(y-14,'6 / '+(25+d),'',map);
         box(64,y+16,'两张地图','','choice tiny',maps,96,27)
       }
       const row=[];
@@ -247,9 +273,9 @@ function firstAtlas(detail){
     }
   }
   const choice=middle(y+=detail?95:72,'◇ 同行对象 · 仍可分流',id1('day04_03'),'候选人受前期约会影响','gate',530,265);
-  join(prev,choice);date(y,'6 / 29','路线选择');
+  join(prev,choice);date(y,'6 / 29','路线选择',choice.ids[0]);
   const early=side.y+(detail?210:107);
-  const r1=rinne(early,'凛祢线 · 6 / 28','五人双结局后重新开始',id1('day03_RINNE1'));
+  const r1=rinne(early,'凛祢线 · 6 / 28',unlockInfo.rinne.label,id1('day03_RINNE1'));
   r1.check='rinne';
   link(side,r1,'conditional','凛祢');
   const r2=rinne(y,'凛祢 · 6 / 30','约会的选择',id1('day05_RINNE1'));
@@ -271,7 +297,7 @@ function firstAtlas(detail){
   y+=detail?95:78;
   if(detail)date(y,'6 / 30','个人剧情');
   else{
-    date(y-14,'6 / 30');
+    date(y-14,'6 / 30','',firstMap(5,2));
     box(64,y+16,'最后地图','','choice tiny',firstMap(5,2),96,27);
   }
   band(530,y,842,66);
@@ -293,7 +319,7 @@ function firstAtlas(detail){
       link(p,b,'route',p.who);individual[i]=b
     })
   }
-  date(y+=detail?80:72,'7 / 2','最终来电');
+  date(y+=detail?80:72,'7 / 2','最终来电',id1('day07_'+codes[0]+'1'));
   const calls=firstCast.map((a,i)=>{
     const b=role(xs[i],y,a,'接 / 不接',id1('day07_'+codes[i]+'1'),146,a+' · 来电');
     b.walkthrough=true;
@@ -302,7 +328,7 @@ function firstAtlas(detail){
   const r4=end(special,y,'真结局','选择「这样不行」','good',r3.ids,166,'凛祢');
   r4.answer=[r3.ids[0],1];
   link(r3,r4,'special','凛祢');
-  date(y+=72,'结局','五条常规线');
+  date(y+=72,'结局','五条常规线',calls[0].ids[0]);
   calls.forEach((b,i)=>{
     const pair=[end(xs[i]-39,y,'好结局','不接','good',b.ids,73,b.who),
                 end(xs[i]+39,y,'FLAG','接','flag',b.ids,73,b.who)];
@@ -310,6 +336,7 @@ function firstAtlas(detail){
     split(b,pair);
   });
   const gallery=end(special,y,'IF 结局','回忆 205','flag',[],147,'凛祢');
+  gallery.target=r3.ids[0];
   link(r4,gallery,'conditional');
   g.h=y+40;return g
 }
@@ -319,10 +346,10 @@ function secondAtlas(detail){
   const xs=secondCast.map((_,i)=>190+153*i),c=xs[3],special=1305;
   const main=(y,t,ids,sub='',kind='hub',w=216)=>middle(y,t,ids,sub,kind,c,w);
   let y=40;
-  date(y,'序章','共通线');
+  date(y,'序章','共通线',id2('001_00_00'));
   let prev=main(y,'序章 · 约会邀请',detail?id2('001_00_00'):[id2('001_00_00'),id2('003_01_00')]);
   box(243,y,'场景回想 · 序章','独立菜单','ghost',id2('004_10_00'),172,49);
-  const specialStart=box(special,y,'◇ 或守线入口','其他角色通关后','special',id2('608_11_21'),178,50,'或守');
+  const specialStart=box(special,y,'◇ 或守鞠亚线入口',unlockInfo.maria.label,'special',id2('608_11_21'),178,50,'或守');
   specialStart.check='maria';
   link(prev,specialStart,'conditional','或守',true);
   if(detail){
@@ -346,7 +373,7 @@ function secondAtlas(detail){
     const head=main(y+=detail?87:67,detail?'地图 · 选择约会对象':i<2?'地点选择 → '+t:t+' → 地点选择',
       detail?[map]:i<2?[map,...extra]:[...extra,map],'','choice',236);
     if(Array.isArray(prev))join(prev,head);else link(prev,head);
-    date(y,'第 '+(i+1)+' 天','共通线');
+    date(y,'第 '+(i+1)+' 天','共通线',head.ids[0]);
     y+=detail?83:66;
     prev=secondCast.map((a,j)=>{
       const ids=eventMenus(map,a),loc=mapEvents(map,a)[0].text.split(' · ')[0];
@@ -362,13 +389,14 @@ function secondAtlas(detail){
   const gate=main(y+=detail?94:78,'◇ 第 4 天结束 · 路线判定',[],'汇总前四天的选择','gate',258);
   join(prev,gate);
   const fail=end(937,y,'未进入角色路线','独立 BE','bad',[],169,'');
+  gate.target=fail.target=secondMaps.at(-1);
   fail.check='fail';
   fail.tip='独立 BE：2nd/800_00_00（Bad end） · 不进入 Memory 159';
   link(gate,fail,'conditional','',true);
   const startY=y+81;
-  date(startY,'个人线','按角色分流');
   band(c,startY,1076,67);
   const routeIds=secondCast.map((a,i)=>byGame(2).filter(n=>n.id.startsWith('2nd/60'+(i+1)+'_')&&stem(n)!=='606_20_00').map(n=>n.id));
+  date(startY,'个人线','按角色分流',routeIds[0][0]);
   const routes=secondCast.map((a,i)=>{
     const ids=routeIds[i];
     const roleIds=i===5?[id2('606_11_50'),id2('606_13_50')]:ids;
@@ -392,7 +420,7 @@ function secondAtlas(detail){
   const sisters=['耶俱矢','夕弦'].map((a,i)=>box(xs[5]+(i?38:-38),twinY,a,'','tiny role',i?id2('606_13_23'):id2('606_13_50',1),72,36,'八舞'));
   split(routes[5],sisters);
   const finishY=detail?startY+78*7:startY+142;
-  date(finishY,'结局','各线独立');
+  date(finishY,'结局','各线独立',routeIds[0].at(-1));
   routes.forEach((p,i)=>{
     if(i===5){
       sisters.forEach((s,j)=>{
@@ -429,12 +457,12 @@ function thirdAtlas(detail){
   const c=563;
   const main=(y,t,id,sub='',k='hub')=>box(c,y,t,sub,k,id,246,sub?50:38);
   let y=38;
-  date(y,'第 1 天','共同剧情');
+  date(y,'第 1 天','共同剧情',a);
   let prev=main(y,'开场对话',a);
   for(const [i,id] of [m1,m2].entries()){
     const gate=main(y+=detail?80:65,'第 '+(i+1)+' 天 · 地图',id,'','choice');
     link(prev,gate);
-    if(i===1)date(y,'第 2 天','共同剧情');
+    if(i===1)date(y,'第 2 天','共同剧情',id);
     const which=i?[1,4,6,7,8]:[1,2,4,5,6];
     const characters=i?['折纸','夕弦与美九','四糸乃与琴里','十香','狂三与耶俱矢']:['四糸乃与耶俱矢','夕弦与十香','鞠亚与凛祢','折纸与狂三','琴里与美九'];
     const row=which.map((j,k)=>{
@@ -444,9 +472,10 @@ function thirdAtlas(detail){
     split(gate,row);
     y+=detail?164:125;
     prev=main(y,i?'第 2 天 · 对话':'回到共同剧情',i?b:[],'',i?'choice':'ghost');
+    if(!i)prev.target=m2;
     join(row,prev)
   }
-  date(y+=detail?96:75,'第 3 天','结局条件');
+  date(y+=detail?96:75,'第 3 天','结局条件',first);
   const q1=main(y,'第一次选择',first,'A / B · 影响最终分流','choice');
   link(prev,q1);
   const q2=main(y+=detail?88:72,'第二次选择',second,'A / B · 影响最终分流','choice');
@@ -458,34 +487,44 @@ function thirdAtlas(detail){
   stop.answer=[third,1];
   stop.tip='独立 BE：3rd/903_03_01（第三次选 B） · 不进入 Memory 159';
   link(q3,stop,'conditional','',true);
-  date(y+=detail?90:76,'第 4 天','最终分歧');
-  const q4=main(y,'最后的选择',last,'结合前一天的选择判定','gate');
+  date(y+=detail?90:76,'第 4 天','最终分歧',last);
+  const q4=main(y,'最后的选择',last,'A 真结局　/　B 按计数分流','gate');
   link(q3,q4);
   const ids=[first,second,third,last];
   const ways=[['真结局','B · B · A · A · A'],['或守结局','B · B · A · A · B'],['鞠奈结局','B · B · B · A · B'],['凛绪与凛祢','B · A · B · A · B']];
   y+=detail?110:82;
   const row=ways.map(([t,s],i)=>box(222+i*229,y,t,s,i?'flag':'good',ids,185,54));
-  row.forEach(p=>p.walkthrough=true);
+  row.forEach(p=>{p.walkthrough=true;p.target=last});
   row[1].check='end1';row[2].check='end0';row[3].check='end2';
   split(q4,row);
-  label(c,y+52,'字母为攻略示例，存档条件按剧本中的严格大于判定');
+  label(c,y+52,'字母从第 2 天末对话算起，最终选 B 时按结局计数分流');
   g.h=y+82;return g
 }
 
 function decorate(){
   if(!plan)return;
+  const evidence=currentEvidence();
+  decorateAtlas(plan,evidence);
+  if(overviewDialog.open){
+    if(overviewPlan?.game!==plan.game)overviewDialog.close();
+    else decorateAtlas(overviewPlan,evidence)
+  }
+}
+function decorateAtlas(plan,evidence){
   // Several event cards can share a map ID. Keep the visual selection local
   // to this layout so save positions still use the canonical map card.
-  if(!planNodeIds(plan.chosen).includes(current))plan.chosen=positionOf(current);
+  if(!planNodeIds(plan.chosen).includes(current)&&plan.chosen?.target!==current)plan.chosen=positionOf(current,plan);
   const a=$('actor').value;
-  const evidence=currentEvidence();
   const roundFlags=view==='guide'?roundGateFlags(activeSave()):null;
   const route=view==='guide'&&plan.detail?derivedRouteFocus(evidence):null;
   const hasRoute=!!route?.active;
-  world.classList.toggle('has-route',hasRoute);
+  plan.root.classList.toggle('has-route',hasRoute);
+  const saveNode=activeSave()?.nodeId;
+  const saveCard=saveNode&&positionOf(saveNode,plan);
   for(const p of plan.items){
     const b=p.el;
-    if(!b||(!p.ids.length&&!p.placeCard))continue;
+    b.classList.toggle('chosen',p===plan.chosen);
+    if(!p.ids.length&&!p.placeCard)continue;
     paintCaption(p);
     b.querySelectorAll('.via').forEach(e=>e.remove());
     const includesChoice=(id,i)=>{
@@ -494,22 +533,21 @@ function decorate(){
       if(p.place!==undefined)return i===p.place;
       return !n.map||!p.who||n.items[i].actor===p.who
     };
-    const contains=set=>planNodeIds(p).some(id=>lookup.get(id).items.some((_,i)=>includesChoice(id,i)&&set.has(id+':'+i)));
+    const confirmed=p.places?.some(({id,i})=>evidence.has(id+':'+i))||
+      planNodeIds(p).some(id=>lookup.get(id).items.some((_,i)=>includesChoice(id,i)&&evidence.has(id+':'+i)));
     if(view!=='trial'&&!p.inline){
-      if(contains(evidence)){
+      if(confirmed){
         const tag=el('span','via from-save','●');
         tag.title=evidenceLabel(activeSave());
         b.append(tag)
       }
     }
-    b.classList.toggle('chosen',p===plan.chosen);
-    b.classList.toggle('dim',!!(a&&p.who&&p.who!==a));
+    b.classList.toggle('dim',!!(a&&p.who&&p.who!==a&&p!==plan.chosen));
     b.classList.toggle('highlight',!!a&&p.who===a);
     if(view==='guide'){
       // Consistency guard: the current baseline save's own node, or a card whose
       // upstream choice the save has already confirmed, must never be greyed out.
-      const saveNode=activeSave()?.nodeId;
-      const exempt=(!!saveNode&&p===positionOf(saveNode))||contains(evidence);
+      const exempt=p===saveCard||confirmed;
       const why=exempt?'':cardRoundLock(p,roundFlags);
       b.classList.toggle('ruledout',!!why);
       if(why){
@@ -541,40 +579,45 @@ function decorate(){
     if(edge.routeFlow)edge.routeFlow.classList.toggle('on',derived)
   }
   if(view==='trial'){
-    if(!portable)clearCheckpointBadges();
-    paintTrial();return
+    if(plan.detail)paintTrial();
+    else paintTrialCards(plan,stateFor(plan.game));
+    return
   }
-  paintGuideScores(activeSave());
-  paintMarks(evidence);
-  markCurrentSave();
-  paintConditions();
-  if(!portable)paintCheckpoints()
+  if(plan.detail){
+    paintGuideScores(activeSave());
+    paintMarks(evidence)
+  }
+  markCurrentSave(plan);
+  paintConditions(plan);
+  if(!portable)paintCheckpoints(plan)
 }
-function positionOf(id){
-  if(!plan)return;
-  const choices=plan.items.filter(p=>planNodeIds(p).includes(id));
+function positionOf(id,graph=plan){
+  if(!graph)return;
+  const choices=graph.items.filter(p=>planNodeIds(p).includes(id));
   if(lookup.get(id)?.map)return choices.find(p=>!p.who&&p.place===undefined)||choices[0];
   return choices.find(p=>!p.kind.includes('tiny'))||choices[0]
 }
 function drawAtlas(keepZoom=false){
   const game=selected().game;
-  if(plan?.game===game&&plan.detail===full){decorate();return}
-  const oldActor=plan?.game===game?$('actor').value:'';
-  plan=[null,firstAtlas,secondAtlas,thirdAtlas][game](full);
-  plan.game=game;plan.detail=full;
-  if(full)expandInline(plan);
-  world.classList.toggle('summary',!full);
-  const {w,h}=plan;
-  world.style.width=w+'px';world.style.height=h+'px';
-  const svg=document.createElementNS(svgNS,'svg');
-  svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('aria-hidden','true');
-  world.replaceChildren(svg);
+  if(plan?.game===game){decorate();return}
   const people=chartCast[game];
   $('actor').hidden=!people.length;
   $('actor').replaceChildren(new Option('所有角色',''),...people.map(s=>new Option('突出 · '+s,s)));
-  $('actor').value=oldActor;
-  $('overview').classList.toggle('current',!full);$('expanded').classList.toggle('current',full);
-  $('overview').setAttribute('aria-pressed',String(!full));$('expanded').setAttribute('aria-pressed',String(full));
+  routeHovered=null;
+  plan=mountAtlas(game,world);
+  decorate();
+  if(keepZoom)placeWorld();else resetView(false)
+}
+function mountAtlas(game,root){
+  const detail=root===world;
+  const plan=[null,firstAtlas,secondAtlas,thirdAtlas][game](detail);
+  Object.assign(plan,{game,detail,root});
+  if(detail)expandInline(plan);
+  const {w,h}=plan;
+  root.style.width=w+'px';root.style.height=h+'px';
+  const svg=document.createElementNS(svgNS,'svg');
+  svg.setAttribute('width',w);svg.setAttribute('height',h);svg.setAttribute('aria-hidden','true');
+  root.replaceChildren(svg);
   const focusLayer=document.createElementNS(svgNS,'g'),flowLayer=document.createElementNS(svgNS,'g');
   focusLayer.setAttribute('class','route-highlights');flowLayer.setAttribute('class','route-flows');
   for(const edge of plan.paths){
@@ -586,6 +629,7 @@ function drawAtlas(keepZoom=false){
     path.setAttribute('class','wire');
     if(edge.style==='conditional'||be)path.setAttribute('stroke-dasharray',be?'5 4':'6 5');
     edge.el=path;svg.append(path);
+    if(!detail)continue;
     const highlight=document.createElementNS(svgNS,'path');
     highlight.setAttribute('d',edge.d);highlight.setAttribute('fill','none');
     highlight.setAttribute('stroke',tone||wires.highlight);
@@ -606,32 +650,35 @@ function drawAtlas(keepZoom=false){
   for(const edge of plan.paths){
     edge.a.routeEdges?.push(edge);edge.b.routeEdges?.push(edge)
   }
-  routeHovered=null;
   for(const p of plan.items){
-    const {x,y,width,height,ids,kind,title,sub,who}=p;
+    const {x,y,width,height,kind,title,sub,who}=p;
+    // Keep each place's exact map option even when it has no menu. Captions,
+    // round gates and navigation must all reference the same set of places.
+    if(p.placeMaps)p.places=p.placeMaps.flatMap(id=>
+      lookup.get(id).items.flatMap((item,i)=>
+        (p.place!==undefined?i===p.place:item.actor===who)?[{id,i,item}]:[]));
     if(p.inline){
       const card=p.el;
       Object.assign(card.style,{left:(x-width/2)+'px',top:(y-height/2)+'px',width:width+'px',height:height+'px'});
-      world.append(card);continue
+      root.append(card);continue
     }
-    const navIds=planNodeIds(p);
+    const target=(!detail&&p.target)||planNodeIds(p)[0];
     const cls=kind.startsWith('label')?'flowlabel '+kind:kind==='band'?'band':'flowbox '+kind;
-    const node=navIds.length?button('',cls,()=>jumpOnAtlas(navIds[0])):el('div',cls);
+    const node=target?button('',cls,()=>detail?jumpOnAtlas(target):jumpFromOverview(p,target)):el('div',cls);
     p.el=node;
     node.style.left=(x-width/2)+'px';node.style.top=(y-height/2)+'px';
     node.style.width=width+'px';node.style.height=height+'px';
     if(kind.includes('role'))node.style.setProperty('--tone',tones[actors.indexOf(who)]);
     if(title)node.append(p.caption=el('span','',title));
     if(sub)node.append(p.subtitle=el('small','',sub));
-    if(navIds.length)node.onfocus=()=>{if(node.matches(':focus-visible'))panTo(p,false)};
+    if(detail&&target)node.onfocus=()=>{if(node.matches(':focus-visible'))panTo(p,false)};
     if(p.tip){
       node.title=p.tip;
       node.setAttribute('aria-label',[title,sub,p.tip].filter(Boolean).join(' '))
     }
-    world.append(node)
+    root.append(node)
   }
-  decorate();
-  if(keepZoom)placeWorld();else resetView(false)
+  return plan
 }
 function mix(tone){return 'color-mix(in srgb,'+tone+' 55%,'+wires.mix+')'}
 function fitScale(){return Math.min((stage.clientWidth-18)/plan.w,(stage.clientHeight-18)/plan.h)}
@@ -650,9 +697,9 @@ function placeWorld(){
 function resetView(all){
   plan.centered=null;
   autoView=!all;
-  zoom=all?fitScale():full?Math.max(.66,Math.min(1.15,(stage.clientWidth-12)/plan.w)):fitScale();
+  zoom=all?fitScale():Math.max(.66,Math.min(1.15,(stage.clientWidth-12)/plan.w));
   dx=(stage.clientWidth-plan.w*zoom)/2;
-  if(!all&&full&&dx<0)dx=stage.clientWidth>960?4:stage.clientWidth/2-plan.w*zoom*.44;
+  if(!all&&dx<0)dx=stage.clientWidth>960?4:stage.clientWidth/2-plan.w*zoom*.44;
   dy=8;placeWorld()
 }
 function scaleBy(amount,x=stage.clientWidth/2,y=stage.clientHeight/2){
@@ -673,7 +720,7 @@ function locate(force,{keepZoom=false}={}){
   if(force)autoView=false;
   // Keep the three branches and their question together when the viewport fits.
   const cheer=id1('day02_01a');
-  if(full&&autoFit&&selected().game===1&&(current===cheer||selected().parents.includes(cheer))){
+  if(autoFit&&selected().game===1&&(current===cheer||selected().parents.includes(cheer))){
     const menu=positionOf(cheer),children=lookup.get(cheer).items.map(it=>positionOf(it.to));
     const left=Math.min(...children.map(p=>p.x-p.width/2));
     const right=Math.max(...children.map(p=>p.x+p.width/2));
@@ -718,8 +765,54 @@ world.addEventListener('focusout',e=>{
   if(next!==routeHovered)setRouteHover(next)
 });
 $('actor').onchange=decorate;
-$('overview').onclick=()=>{full=false;drawAtlas();resetView(false)};
-$('expanded').onclick=()=>{full=true;drawAtlas();locate(true)};
+function smoothPan(){
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  world.classList.add('live-pan');
+  clearTimeout(live.panTimer);
+  live.panTimer=setTimeout(()=>world.classList.remove('live-pan'),200)
+}
+function jumpFromOverview(p,id){
+  // A day can group two maps, and several cards can share a map ID.
+  // Prefer the first visible place in story order. Date labels always use
+  // their real destination instead of the decorative label on the main chart.
+  let card;
+  if(p.placeMaps){
+    const map=p.places.find(v=>canShow(v.id,v.i))?.id||p.placeMaps[0];
+    card=plan.items.find(q=>q.who===p.who&&q.place===p.place&&q.placeMaps?.includes(map));
+    if(card)id=planNodeIds(card)[0]
+  }else if(!p.kind.startsWith('label')&&(p.target||/(good|bad|flag)/.test(p.kind))){
+    card=plan.items.find(q=>q.title===p.title&&q.who===p.who&&q.kind===p.kind&&
+      (q.target===id||planNodeIds(q).includes(id)))
+  }
+  overviewDialog.close();
+  stage.focus({preventScroll:true});
+  smoothPan();
+  jumpOnAtlas(id,card)
+}
+function fitOverview(){
+  if(!overviewDialog.open||!overviewPlan)return;
+  const {root,w,h}=overviewPlan;
+  const scale=Math.min(overviewStage.clientWidth/w,overviewStage.clientHeight/h);
+  root.style.transform='scale('+scale+')'
+}
+new ResizeObserver(fitOverview).observe(overviewStage);
+$('overview').onclick=()=>{
+  overviewPlan=mountAtlas(plan.game,$('overviewWorld'));
+  overviewDialog.style.setProperty('--aspect',overviewPlan.w/overviewPlan.h);
+  decorateAtlas(overviewPlan,currentEvidence());
+  overviewDialog.showModal();
+  fitOverview()
+};
+overviewDialog.onclick=e=>{
+  if(e.target!==overviewDialog)return;
+  const r=overviewDialog.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)overviewDialog.close()
+};
+overviewDialog.onclose=()=>{
+  if(overviewDialog.open)return;
+  $('overviewWorld').replaceChildren();
+  overviewPlan=null
+};
 $('fit').onclick=()=>resetView(true);
 $('center').onclick=()=>locate(true,{keepZoom:true});
 $('plus').onclick=()=>scaleBy(1.2);
@@ -730,7 +823,7 @@ $('wide').onclick=()=>{
 };
 stage.addEventListener('wheel',e=>{
   e.preventDefault();
-  if(full&&!e.ctrlKey&&!e.metaKey){
+  if(!e.ctrlKey&&!e.metaKey){
     dx-=e.shiftKey?e.deltaY:e.deltaX;dy-=e.shiftKey?0:e.deltaY;autoView=false;placeWorld();return
   }
   const r=stage.getBoundingClientRect();

@@ -115,12 +115,11 @@ function updateCheckpointBar(){
     refreshCheckpoints()
 }
 
-function clearCheckpointBadges(){
-  if(typeof world==='undefined'||!world)return;
-  world.querySelectorAll('.cp-badge').forEach(e=>e.remove())
-}
 function refreshCheckpointCanvas(){
-  if(typeof plan!=='undefined'&&plan&&view==='guide')paintCheckpoints();
+  if(plan&&view==='guide'){
+    paintCheckpoints(plan);
+    if(overviewDialog.open)paintCheckpoints(overviewPlan)
+  }
   if($('checkpointDialog')?.open)renderCheckpointDialog()
 }
 function checkpointBadge(ids,count,kind){
@@ -136,10 +135,8 @@ function checkpointBadge(ids,count,kind){
   if(kind!=='summary')badge.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){open(event)}};
   return badge
 }
-function paintCheckpoints(){
-  if(typeof world==='undefined'||!world)return;
-  clearCheckpointBadges();
-  if(view!=='guide'||typeof plan==='undefined'||!plan||!plan.items)return;
+function paintCheckpoints(plan){
+  plan.root.querySelectorAll('.cp-badge').forEach(e=>e.remove());
   for(const p of plan.items){
     // Map location result cards are not node cards; only the exact node card
     // (for example 地图 1 · 选择地点) may display the map checkpoint badge.
@@ -155,7 +152,7 @@ function paintCheckpoints(){
     }else{
       const badge=checkpointBadge(ids,count,'summary');
       Object.assign(badge.style,{left:(p.x+p.width/2+9)+'px',top:(p.y-p.height/2-9)+'px'});
-      world.append(badge)
+      plan.root.append(badge)
     }
   }
 }

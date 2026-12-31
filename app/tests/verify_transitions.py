@@ -59,6 +59,9 @@ def visits(m, path=(), results=None, depth=None):
     if results is not None:
         results[packed(nid, m.state)].add(path)
     yield m, path
+    if nid.startswith(("1st/day01_", "1st/day02_", "1st/day03_")):
+        counter = 25 if nid.endswith("mp2#0") else 24
+        assert m.state["prm"][counter] <= 2, (nid, path, m.state["prm"][counter])
     if depth == 0:
         return
     for i, item in enumerate(m.frontier["node"]["items"]):
@@ -94,6 +97,7 @@ def day_one_returns(root, results):
             groups.setdefault(key, (next_day, set()))[1].add(side)
     print("6/26 side orders", sum(len(paths) for _, paths in groups.values()),
           "overnight states", len(groups), flush=True)
+    assert sum(len(paths) for _, paths in groups.values()) == 195
     return list(groups.values())
 
 
@@ -110,6 +114,7 @@ def overnight_vm(groups):
             morning = advance(b, [0, 1])
             second[morning.state["flags_8100"][35]].add(x + y)
     print("6/27 side orders", sum(map(len, second.values())), flush=True)
+    assert sum(map(len, second.values())) == 174
     return {flag: frozenset(x + y for x in first[0] for y in paths)
             for flag, paths in second.items()}
 
@@ -482,6 +487,7 @@ def main():
     from transition_dag import build_transition_dag, solve_dag
     vm = ReplayEngine(idx.story.blocks, idx.nodes, idx.indices, system)
     dag = build_transition_dag(vm, idx.nodes, system_flags=system)
+    assert not dag["unsupported"], dag["unsupported"]
     if "--all" in sys.argv:
         start = time.perf_counter()
         workers = min(6, os.cpu_count() or 1)

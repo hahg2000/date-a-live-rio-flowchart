@@ -151,12 +151,15 @@ async function main(){
 
     // Overview summary box gets a sibling badge and opens the same dialog.
     await page.click('#overview');
-    await page.waitForSelector('.summary-cp');
-    assert.match(await page.innerText('.summary-cp'),/◷ 2/);
-    await page.click('.summary-cp');
+    const summary=page.locator('#overviewWorld > .summary-cp');
+    assert.match(await summary.innerText(),/◷ 2/);
+    assert.equal(await page.locator('#world .inline-cp').count(),1);
+    await summary.click();
     await page.waitForSelector('#checkpointDialog[open]');
     await page.keyboard.press('Escape');
-    await page.click('#expanded');
+    assert(await page.isVisible('#overviewDialog'));
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#overviewWorld .summary-cp',{state:'detached'});
 
     // A map checkpoint must match only its exact map node card, never the
     // map-direct place result cards (物理准备室/楼梯平台 etc.).

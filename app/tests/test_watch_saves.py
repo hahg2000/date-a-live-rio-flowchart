@@ -1,5 +1,6 @@
 """Exercise the read-only pipeline without creating or editing any .dat files."""
 import json
+import struct
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -12,6 +13,18 @@ from watch_saves import (ROOT, SaveWatcher, decode, flags, load_addresses, load_
 from conditions import LOCAL, PRM, SYSTEM, evaluate
 from story_index import PreviewFeed
 from stsc import parse_if
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_pc_comparisons_on_both_sides_and_equality(self):
+        # Raw PC opcodes, independent of the shared VM / DAG operator table.
+        for op, expected in [(2, [True, False, False]), (3, [True, True, False]),
+                             (4, [False, False, True]), (5, [False, True, True])]:
+            with self.subTest(op=op):
+                block = struct.pack("<BHI B4xHH BI4x BI4x", 0x1D, 3, 34, op, 2, 3,
+                                    0x80, PRM+2, 0x80, 2)
+                tree, _ = parse_if(block, 0)
+                self.assertEqual([evaluate(tree, {"prm": {"2": n}}) for n in (1, 2, 3)], expected)
 
 
 class SaveTests(unittest.TestCase):
@@ -109,8 +122,8 @@ class SaveTests(unittest.TestCase):
 
     def test_first_title_tie_and_scratch_state(self):
         trees = self.scan.trees["1st/day04_mp1"]
-        self.assertTrue(evaluate(trees[0x1001][0], self.row))   # 琴里 >= 狂三
-        self.assertFalse(evaluate(trees[0xF5E][0], self.row))   # 狂三 > 琴里
+        self.assertFalse(evaluate(trees[0x1001][0], self.row))  # 琴里 > 狂三
+        self.assertTrue(evaluate(trees[0xF5E][0], self.row))    # 狂三 >= 琴里
         self.row["prm"].update({"8": 3, "19": 2})
         self.row["flags_8100"][32:34] = [1, 1]
         before = json.dumps(self.row)
@@ -123,26 +136,31 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(json.dumps(self.row), before)
 
     def test_first_title_rank_explanations(self):
-        self.row["prm"]["2"] = 3
+        self.row["prm"].update({"2": 3, "3": 1, "4": 1})
         checks = self.scan.checks("1st/day04_mp1", self.row)
-        self.assertEqual([checks[f"rank{i}"]["ok"] for i in range(5)], [True]*3 + [False]*2)
+        self.assertEqual([checks[f"rank{i}"]["ok"] for i in range(5)], [True]*2 + [False]*3)
         self.assertEqual(len({checks[f"rank{i}"]["why"] for i in range(5)}), 5)
-        self.assertIn("× @0x818 Prm[3] >= Prm[2]", checks["rank1"]["rule"])
-        self.assertIn("✓ @0x843 Prm[3] >= Prm[4]", checks["rank1"]["rule"])
+        self.assertIn("× @0x818 Prm[3] > Prm[2]", checks["rank1"]["rule"])
+        self.assertIn("× @0x843 Prm[3] > Prm[4]", checks["rank1"]["rule"])
         self.assertIn("未执行 @0xf5e", checks["rank3"]["rule"])
         self.row["flags_8100"][29] = 1
+        self.row["prm"].update({"5": 2, "6": 2})
         checks = self.scan.checks("1st/day04_mp1", self.row)
-        self.assertIn("× @0xf5e Prm[5] > Prm[6]", checks["rank3"]["rule"])
-        self.assertIn("✓ @0x1001 Prm[6] >= Prm[5]", checks["rank4"]["rule"])
-        self.assertFalse(checks["rank3"]["ok"])
+        self.assertIn("✓ @0xf5e Prm[5] >= Prm[6]", checks["rank3"]["rule"])
+        self.assertIn("× @0x1001 Prm[6] > Prm[5]", checks["rank4"]["rule"])
+        self.assertTrue(checks["rank3"]["ok"])
         self.assertTrue(checks["rank4"]["ok"])
+        self.row["prm"].update({"2": 0, "3": 0, "4": 0, "5": 0, "6": 7})
+        checks = self.scan.checks("1st/day04_mp1", self.row)
+        self.assertEqual([i for i in range(5) if checks[f"rank{i}"]["ok"]], [0, 1, 4])
+        self.assertIn("跳过比分", checks["rank1"]["why"])
         for i in range(2, 7):
             self.row["prm"][str(i)] = -1
         for variant in range(4):
             self.row["prm"]["28"] = variant
             checks = self.scan.checks("1st/day04_mp1", self.row)
             self.assertIn("补位入选", checks["rank0"]["why"])
-            self.assertEqual(sum(bool(checks[f"rank{i}"]["ok"]) for i in range(5)), 4)
+            self.assertEqual(sum(bool(checks[f"rank{i}"]["ok"]) for i in range(5)), 3)
             self.assertIn(f"switch Prm[28] = {variant}", checks["rank1"]["rule"])
             self.assertIn("名额已满", checks[f"rank{(variant-1)%4+1}"]["why"])
         del self.row["prm"]["2"]
@@ -192,24 +210,49 @@ class SaveTests(unittest.TestCase):
         self.row["prm"]["7"] = 2
         self.assertEqual(results, self.scan.checks(name, self.row))
 
+    def test_special_routes_need_only_their_own_ending_set(self):
+        rules = self.scan.unlock_rules()
+        for key, script, pcs, required, system, local in (
+            ("rinne", "1st/day07_03b", (0x1B7, 0x1FD, 0x243), [1, 2, 3, 4, 5], 6, 28),
+            ("maria", "2nd/601_18_01", (0x10F7, 0x113D, 0x1183, 0x11C9),
+             [257, 258, 259, 260, 262, 263, 264, 265], 277, 303),
+        ):
+            self.assertEqual(rules[key], dict(required=required, system=system, local=local))
+            full = (1 << len(required)) - 1
+            for mask in range(full+1):
+                flags = [0] * 636
+                for j, bit in enumerate(required):
+                    flags[bit] = (mask >> j) & 1
+                hit = all(evaluate(self.scan.trees[script][pc][0], {"flags_8200": flags}) for pc in pcs)
+                self.assertEqual(hit, mask == full, (key, mask))
+        for local in (0, 1):
+            for system in (0, 1):
+                self.row["flags_8100"][303] = local
+                self.row["flags_8200"][277] = system
+                for script, pc in (("2nd/001_00_00", 0x128), ("2nd/008_00_00", 0x10F3)):
+                    self.assertEqual(evaluate(self.scan.trees[script][pc][0], self.row), bool(local and system))
+
     def test_second_title_priority_and_endings(self):
         self.row["prm"].update({"258": 2, "259": 3, "260": 4, "266": 3, "268": 3})
         results = self.scan.checks("2nd/024_03_00", self.row)
-        self.assertFalse(results["route0"]["ok"])
-        self.assertTrue(results["route1"]["ok"])
+        self.assertTrue(results["route0"]["ok"])
+        self.assertFalse(results["route1"]["ok"])
         self.assertFalse(results["route2"]["ok"])
         self.assertFalse(results["fail"]["ok"])
-        self.assertFalse(results["good0"]["ok"])
+        self.assertTrue(results["good0"]["ok"])
         self.assertTrue(results["good2"]["ok"])
-        self.assertTrue(results["normal0"]["ok"])
-        self.row["prm"]["266"] = 4
+        self.assertFalse(results["normal0"]["ok"])
+        self.row["prm"].update({"258": 1, "259": 1, "260": 1, "263": 2, "266": 2, "271": 2})
         self.row["flags_8200"][277] = self.row["flags_8100"][303] = 1
         results = self.scan.checks("2nd/024_03_00", self.row)
-        self.assertTrue(results["good0"]["ok"])
+        self.assertTrue(results["normal0"]["ok"])
+        self.assertTrue(results["route5"]["ok"])
+        self.assertTrue(results["good5"]["ok"])
+        self.assertFalse(results["normal5"]["ok"])
         self.assertTrue(results["maria"]["ok"])
 
-    def test_third_title_strict_chain(self):
-        for a, b, expected in [(1, 3, 2), (2, 3, 1), (1, 4, 0), (2, 4, 0)]:
+    def test_third_title_inclusive_chain(self):
+        for a, b, expected in [(0, 2, 2), (1, 1, 1), (1, 2, 1), (1, 3, 0)]:
             with self.subTest(a=a, b=b):
                 self.row["prm"].update({"522": a, "523": b})
                 results = self.scan.checks("3rd/904_03_02", self.row)

@@ -104,7 +104,7 @@ class LocationTests(unittest.TestCase):
             self.assertFalse(set(n["parents"] + n["next"]) - nodes.keys())
 
     def test_personal_endings_use_separate_counters(self):
-        for actor, expected in enumerate((4, 4, 3, 4, 4, 3, 4), start=1):
+        for actor, expected in enumerate((3, 3, 2, 3, 3, 2, 3), start=1):
             rows = [n for n in self.nodes if n["id"].startswith(f"2nd/60{actor}_")
                     and "endingThreshold" in n]
             self.assertEqual({n["endingThreshold"] for n in rows}, {expected})

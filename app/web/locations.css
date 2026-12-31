@@ -15,9 +15,9 @@
 .save-position.at-start{top:auto;bottom:-33px}
 .save-position .latest-tag{background:var(--latest-bg);color:var(--white);font-size:11px;line-height:16px;padding:var(--s1) var(--s4);border-radius:var(--r4)}
 .summary-chip{top:-9px;left:auto;right:-8px;transform:none;line-height:15px;padding:var(--s2) var(--s6);font-size:12px}
-#world .flowbox.current-save,#world .flowbox.inlinebox.current-save{box-shadow:0 0 0 3px var(--slot-ring),0 0 0 7px var(--slot-halo),0 6px 16px var(--slot-shadow);z-index:2;opacity:1}
+:is(#world,#overviewWorld) .flowbox.current-save,#world .flowbox.inlinebox.current-save{box-shadow:0 0 0 3px var(--slot-ring),0 0 0 7px var(--slot-halo),0 6px 16px var(--slot-shadow);z-index:2;opacity:1}
 #world.live-pan{transition:transform .18s ease-out}
-#world .current-save:has(.live-badge),#world .flowbox.inlinebox.current-save:has(.live-badge){box-shadow:0 0 0 3px var(--selection-ring),0 0 0 7px var(--selection-halo)}
+:is(#world,#overviewWorld) .current-save:has(.live-badge),#world .flowbox.inlinebox.current-save:has(.live-badge){box-shadow:0 0 0 3px var(--selection-ring),0 0 0 7px var(--selection-halo)}
 .save-position.live-badge,.toc-slot.live-badge{color:var(--live-ink);background:var(--live-bg);border-color:var(--live-edge)}
 .toc-slot[data-multiple]{grid-column:2;justify-self:start;margin-left:0;padding-block:var(--s1);font-weight:600;line-height:1.45}
 .toc-slot.live-badge+.status{margin-left:0}

@@ -2,8 +2,8 @@
 // A selected save supplies its scores/flags and inferred past choices, but
 // never locks nodes above it: every route node stays freely selectable.
 const trialBases={}, baseStates={};
-const baseParams=[[],[2,3,4,5,6,7,8,10,14,15,16,17,18,19,20,21,26,27],
-  [258,259,260,261,262,263,264,266,267,268,269,270,271,272,277],[522,523]];
+const baseParams=[[],[2,3,4,5,6,7,8,10,14,15,16,17,18,19,20,21,26,27,28],
+  [258,259,260,261,262,263,264,266,267,268,269,270,271,272,277,282],[522,523,24]];
 function baseSnapshot(r,g){
   if(!r||lookup.get(r.nodeId)?.game!==g||typeof r.script!=='string'||saveGame(r)!==g||
       !Number.isInteger(r.slot)||r.slot<1||typeof r.saved_at!=='string'||r.flags_8100?.[0]===1)return null;
@@ -12,7 +12,9 @@ function baseSnapshot(r,g){
   for(const i of fields)if(Number.isSafeInteger(r.prm?.[i]))prm[i]=r.prm[i];
   const scores=g===1?5:g===2?7:2;
   if(baseParams[g].slice(0,scores).some(i=>prm[i]==null))return null;
-  const flags_8100=Array.isArray(r.flags_8100)?r.flags_8100.slice(0,g===1?164:1).map(x=>x===1?1:0):[];
+  // Keep the local Maria gate without importing any shared System.dat history.
+  const end=g===1?164:g===2?mariaFlag+1:1;
+  const flags_8100=Array.isArray(r.flags_8100)?r.flags_8100.slice(0,end).map(x=>x===1?1:0):[];
   // The last map reuses some 6/29 scenes. Their earlier dialogue menu
   // must not reopen the 6/29 maps for a 6/30 save.
   const replay=g===1&&prm[10]===5&&scriptPath(r.script).startsWith('1st/day04_')&&
@@ -105,22 +107,25 @@ function paintBase(g){
   const base=trialBases[g], jump=$('baseJump');
   updateBaseMenu();
   if(jump)jump.hidden=!base;
-  if(typeof world!=='undefined'&&world){
-    world.querySelectorAll('.trial-origin').forEach(e=>e.classList.remove('trial-origin'));
-    world.querySelectorAll('.base-label').forEach(e=>e.remove());
-  }
   paintMarks(baseStates[g]?.evidence||new Map(),base);
   if(!base)return;
   if(jump){
     jump.textContent=baseTitle(base)+' ↗';
     jump.title='定位到推演基线 · '+base.saved_at;
   }
-  const position=positionOf(base.nodeId), box=position?.el;
+}
+function paintBaseLabel(graph){
+  graph.root.querySelectorAll('.trial-origin').forEach(e=>e.classList.remove('trial-origin'));
+  graph.root.querySelectorAll('.base-label').forEach(e=>e.remove());
+  const base=trialBases[graph.game];
+  if(!base)return;
+  const position=positionOf(base.nodeId,graph), box=position?.el;
   if(box){
     box.classList.add('trial-origin');
     const label=el('span','base-label','基线 #'+slotLabel(base));
     if(position.y-position.height/2<32)label.classList.add('at-start');
-    label.title=jump?.title||'';
+    label.title=$('baseJump').title;
     box.append(label)
   }
+  return position
 }

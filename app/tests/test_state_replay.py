@@ -131,6 +131,21 @@ class StateReplayTests(unittest.TestCase):
                          [8, 16, 17, 18])
         self.assertEqual(rinne["uncovered"], [])
 
+    def test_rinne_evening_switch_is_separate_from_both_event_flags(self):
+        # Neither second map has to be a Rinne visit. Origami on 6/27
+        # changes the evening speaker, bypassing the final flag test.
+        for last, target in [([("day02_mp2", 6)], "day03_RINNE1"),
+                             ([("day02_mp2", 0), ("day02_TOUKA2", 0)], "day03_RINNE1"),
+                             ([("day02_mp2", 8)], "day03_01b")]:
+            choices = [("start02", 0), ("day01_mp1", 8), ("day01_mp2", 0),
+                       ("day01_TOUKA2", 0), ("day02_01a", 0), ("day02_mp1", 9), *last]
+            machine = self.engine.create_machine([{"node_id": f"1st/{name}#0", "option_index": i}
+                                                  for name, i in choices])
+            machine.state["flags_8200"][:7] = [1] * 7
+            machine.run()
+            self.assertEqual(machine.state["flags_8100"][32:34], [1, 1])
+            self.assertEqual(machine.frontier["node_id"], f"1st/{target}#0")
+
     def test_1st_full_627_to_day3_boundary(self):
         full = self.decisions([
             {"node_id": "1st/day02_01a#0", "option_index": 0},

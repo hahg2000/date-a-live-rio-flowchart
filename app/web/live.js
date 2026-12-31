@@ -23,15 +23,10 @@ function followLiveNode(id,force=false){
   if(!lookup.has(id))return;
   if(plan?.game!==lookup.get(id).game)$('toc').replaceChildren();
   current=id;
-  if(force)full=true;
   $('query').value='';onlyBooks=false;
   if(plan)plan.chosen=null;
   render({keepZoom:force});
-  if(!force&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-    world.classList.add('live-pan');
-    clearTimeout(live.panTimer);
-    live.panTimer=setTimeout(()=>world.classList.remove('live-pan'),200)
-  }
+  if(!force)smoothPan();
   locate(force||autoView,{keepZoom:force})
 }
 

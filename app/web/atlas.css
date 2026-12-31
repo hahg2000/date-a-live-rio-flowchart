@@ -11,17 +11,20 @@
 .tocpanel{position:static;display:flex;flex-direction:column;min-height:0;grid-row:auto;padding:var(--s14)}
 .chart{display:flex;flex-direction:column;overflow:hidden;min-height:0}
 .tools{padding:var(--s10) var(--s14);border-bottom:1px solid var(--stroke);gap:var(--s6)}
-.tools .tabs button{padding:var(--s6) var(--s13)}
 .tools button,.tools select,#wide{font-size:13px;padding:var(--s7) var(--s10);border-radius:var(--r8)}
 .zoomset{gap:var(--s5)}
 .zoomset select{width:auto;max-width:160px;margin-right:var(--s8)}
 #scale{font:600 13px/1.6 Consolas,monospace;min-width:45px;text-align:center}
 #minus,#plus{font-size:17px;padding:var(--s2) var(--s8)}
-#stage{position:relative;flex:1;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:radial-gradient(var(--stage-dot) 1px,transparent 1px) 0 0/20px 20px,var(--stage-bg);outline:none}
+#stage,#overviewStage{position:relative;background:radial-gradient(var(--stage-dot) 1px,transparent 1px) 0 0/20px 20px,var(--stage-bg)}
+#stage{flex:1;overflow:hidden;touch-action:none;user-select:none;cursor:grab;outline:none}
+#overviewDialog{padding:0;overflow:hidden;width:min(95vw,calc((94dvh - var(--s74)) * var(--aspect)));max-height:94dvh}
+#overviewDialog[open]{display:flex;flex-direction:column}
+#overviewStage{overflow:clip;aspect-ratio:var(--aspect);min-height:0}
 #stage:focus-visible + .chartfoot #charttip{color:var(--blue);text-decoration:underline}
 #stage.dragging,#stage.dragging *{cursor:grabbing}
-#world{position:absolute;left:0;top:0;transform-origin:0 0;isolation:isolate}
-#world>svg{position:absolute;inset:0;pointer-events:none}
+.atlas{position:absolute;left:0;top:0;transform-origin:0 0;isolation:isolate}
+.atlas>svg{position:absolute;inset:0;pointer-events:none}
 .chartfoot{border-top:1px solid var(--stroke);padding:var(--s9) var(--s16);font-size:12px;color:var(--sub)}
 .keys{font-weight:600;gap:var(--s16)}.donekey{color:var(--green)}.badkey{color:var(--bad-key)}
 .flowbox,.flowlabel,.band{position:absolute;display:flex;align-items:center;justify-content:center;flex-direction:column}
@@ -55,12 +58,14 @@ button.flowbox:hover,button.flowbox:focus-visible{z-index:3;box-shadow:0 0 0 3px
 .branch.picked{box-shadow:0 0 0 3px var(--blue)}
 footer a{color:var(--blue);text-decoration:none}
 footer a:hover{text-decoration:underline}
-#world.summary .flowbox{font-size:18px}
-#world.summary .flowbox small{font-size:14.5px}
-#world.summary .flowbox.tiny{font-size:15px}
-#world.summary .flowbox.tiny small{font-size:13px}
-#world.summary .flowlabel small{font-size:14px}
-#world.summary .flowbox.long small{font-size:12.5px}
+.summary .flowbox{font-size:18px}
+.summary .flowbox small{font-size:14.5px}
+.summary .flowbox.tiny{font-size:15px}
+.summary .flowbox.tiny small{font-size:13px}
+.summary .flowlabel small{font-size:14px}
+.summary .flowbox.long small{font-size:12.5px}
+.summary button.flowlabel{background:transparent;border:0;padding:0;border-radius:var(--r6)}
+.summary button.flowlabel:is(:hover,:focus-visible){background:var(--soft);color:var(--blue)}
 .flowbox.place{border-top-style:dashed;border-right-style:dashed;border-bottom-style:dashed}
 footer button{padding:var(--s4) var(--s9)}
 .wide .shell{grid-template-columns:1fr;height:calc(100dvh - 68px);padding:var(--s6)}
@@ -76,7 +81,7 @@ footer button{padding:var(--s4) var(--s9)}
   .chart{order:-1;height:clamp(515px,75dvh,870px)}
   .tocpanel{height:370px}
   .wide .shell{height:auto}.wide .chart{height:calc(100dvh - 116px)}
-  .tools .tabs button,.tools button,.tools select{padding:var(--s6) var(--s8)}
+  .tools button,.tools select{padding:var(--s6) var(--s8)}
   .tools select{margin-right:var(--s1)}.zoomset{gap:var(--s4)}
   .bar .tabs{order:3;justify-content:center;flex:1 0 100%}
   .chartfoot{padding:var(--s6) var(--s10)}

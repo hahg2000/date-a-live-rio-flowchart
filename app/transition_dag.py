@@ -428,15 +428,16 @@ def _schedule(c):
             counters.add(idx)
             def tests(t):
                 if isinstance(t, tuple):
-                    if t[:2] == ("<=", ("r", idx)):
-                        yield t[2]
+                    if t[0] in ("<", "<=") and t[1] == ("r", idx) and isinstance(t[2], int):
+                        # The guard tests the count *before* the +1 visit.
+                        yield t[2] + (t[0] == "<=")
                     elif t[0] == "&&":
                         yield from tests(t[1])
                         yield from tests(t[2])
             bounds = [v for t in req for v in tests(t)]
             if not bounds or delta != 1 or len(counters) != 1:
                 raise ValueError(f"未证实有界的地图返回 {nid}")
-            limit[s] = max(limit[s], 1 + min(bounds))
+            limit[s] = max(limit[s], min(bounds))
     graph = TopologicalSorter()
     for src, edges in c.edges.items():
         a = group.get(src, src)

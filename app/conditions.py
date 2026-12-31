@@ -1,12 +1,18 @@
 """Read STSC operands at instruction boundaries and test a save against story gates."""
 from collections import defaultdict
+from itertools import pairwise
 import struct
 
-from stsc import COMPARE, LOCAL, PRM, SYSTEM, TEMP, U32, instructions, iter_refs, parse_if
+from stsc import COMPARE, LOCAL, PRM, SYSTEM, TEMP, U32, instructions, iter_refs, parse_if, parse_switch
 
 BANKS = {PRM: "prm", LOCAL: "flags_8100", SYSTEM: "flags_8200"}
 LABELS = {TEMP: "A0", PRM: "Prm", LOCAL: "0x8100", SYSTEM: "0x8200"}
 CAST = ("十香", "折纸", "四糸乃", "狂三", "琴里", "八舞", "美九")
+RANK = "1st/day04_mp1"
+SECOND_ROUTE = "2nd/024_03_00"
+SECOND_PCS = (0x4A5, 0x4DA, 0x50F, 0x544, 0x579, 0x5AE, 0x5E3)
+THIRD_ROUTE = "3rd/904_03_02"
+THIRD_PCS = (0x1352, 0x1379)
 
 
 def operand(ref, row, scratch):
@@ -71,51 +77,59 @@ def disjunction(*values):
     return None if None in values else False
 
 
-def cases(block, pc):
-    count = struct.unpack_from("<H", block, pc + 5)[0] & 0x7FF
-    return [struct.unpack_from("<II", block, pc + 7 + i * 8) for i in range(count)]
-
-
-def map_candidates(block, trees, row, trace=None):
-    """Replay just the day-4 ranking subroutine, in a private scratch dictionary.
-
-    It clears flags 22..26, ranks the scores in A0, and resolves ties using
-    Prm[28]. Never substitute these projected flags for the saved flag bits.
-    """
-    scratch = {}
-    pc = U32.unpack_from(block, 0x104)[0]  # Call at 0x103 in day04_mp1
-    if block[0x103] != 0x1A or block[pc] != 0x12 or U32.unpack_from(block, pc + 1)[0] != LOCAL + 22:
+def ranking_steps(block, trees):
+    """One forward-only 6/29 ranking table for the exporter and offline trial."""
+    entry = U32.unpack_from(block, 0x104)[0]
+    if block[0x103] != 0x1A or block[entry] != 0x12 or U32.unpack_from(block, entry+1)[0] != LOCAL + 22:
         raise ValueError("day04_mp1 的评分子程序已变化")
-    for _ in range(512):
-        cmd = block[pc]
+    steps = {}
+    for (pc, cmd, _), (nxt, _, _) in pairwise(instructions(block)):
+        if pc < entry:
+            continue
         if cmd == 0x1B:
-            return [scratch.get(LOCAL + i) for i in range(22, 27)]
+            targets = {no for _, _, no in steps.values()}
+            for tree, yes, _ in steps.values():
+                if tree is not None:
+                    targets.update(yes.values() if isinstance(tree, int) else [yes])
+            if targets - steps.keys() != {pc}:
+                raise ValueError("评分子程序跳转越界")
+            return steps
         if cmd == 0x1D:
             tree, otherwise = trees[pc]
-            ok = evaluate(tree, row, scratch)
-            if trace is not None:
-                trace.append((pc, tree, ok, scratch.copy()))
-            if ok is None:
-                return [None] * 5
-            pc = pc + 7 + 9 * struct.unpack_from("<H", block, pc + 1)[0] if ok else otherwise
-        elif cmd == 0x06:
-            pc = U32.unpack_from(block, pc + 1)[0]
+            steps[pc] = (tree, nxt, otherwise)
         elif cmd == 0x1E:
-            value = operand(U32.unpack_from(block, pc + 1)[0], row, scratch)
-            if trace is not None:
-                trace.append((pc, None, value, scratch.copy()))
-            pc = dict(cases(block, pc)).get(value)
-            if pc is None:
-                return [None] * 5
-        elif cmd == 0x12:
-            scratch[U32.unpack_from(block, pc + 1)[0]] = block[pc + 5]
-            pc += 6
-        elif cmd in (0x15, 0x17):
-            ref, value = struct.unpack_from("<Ii", block, pc + 1)
-            scratch[ref] = value if cmd == 0x15 else scratch[ref] + value
-            pc += 9
+            steps[pc] = parse_switch(block, pc)
+        elif cmd == 0x06:
+            steps[pc] = (None, [], U32.unpack_from(block, pc+1)[0])
+        elif cmd in (0x12, 0x15, 0x17):
+            ref = U32.unpack_from(block, pc+1)[0]
+            value = block[pc+5] if cmd == 0x12 else struct.unpack_from("<i", block, pc+5)[0]
+            steps[pc] = (None, [("+" if cmd == 0x17 else "=", ref, value)], nxt)
         else:
             raise ValueError(f"评分子程序中存在未知指令 @{pc:#x}")
+    raise ValueError("评分子程序缺少返回指令")
+
+
+def map_candidates(steps, row, trace=None):
+    """Use private scratch values, never replace the save's local flags."""
+    scratch = {}
+    pc = next(iter(steps))
+    for _ in range(len(steps)+1):
+        if pc not in steps:
+            return [scratch.get(LOCAL + i) for i in range(22, 27)]
+        tree, yes, no = steps[pc]
+        if tree is None:
+            for op, ref, value in yes:
+                scratch[ref] = value if op == "=" else scratch[ref] + value
+            pc = no
+            continue
+        result = evaluate(tree, row, scratch)
+        switch = isinstance(tree, int)
+        if trace is not None:
+            trace.append((pc, None if switch else tree, result, scratch.copy()))
+        if result is None:
+            return [None] * 5
+        pc = yes.get(result, no) if switch else (yes if result else no)
     raise ValueError("评分子程序未返回")
 
 
@@ -164,8 +178,8 @@ def rank_reason(i, flag, row, trace, trees):
             why += "同分对手有" + "、".join(tied) + "。"
         if higher:
             why += "低于" + "、".join(higher) + "。"
-        if points < 0:
-            why += "分数低于 0，跳过比分。"
+        if points <= 0:
+            why += "分数未超过 0，跳过比分。"
         if flag and picked:
             count, before, by_score = picked
             how = "按分入选" if by_score and count else "补位入选"
@@ -204,6 +218,71 @@ class ScriptConditions:
             self.trees[name] = trees
         self.max_local, self.max_system = max(all_ids[LOCAL]), max(all_ids[SYSTEM])
         self.parameters = all_ids[PRM]
+        if RANK in blocks:
+            self.ranking = ranking_steps(blocks[RANK], self.trees[RANK])
+
+    def unlock_rules(self):
+        """Read the ending checks separately from the flags restored on a new run."""
+        result = {}
+        for key, script, pcs, start, restore in (
+            ("rinne", "1st/day07_03b", (0x1B7, 0x1FD, 0x243), "1st/start01", 0x4D),
+            ("maria", "2nd/601_18_01", (0x10F7, 0x113D, 0x1183, 0x11C9), "2nd/001_00_00", 0x59),
+        ):
+            required = []
+            for pc in pcs:
+                tree, skip = self.trees[script][pc]
+                for test in (tree[1:] if tree[0] == "&&" else (tree,)):
+                    op, ref, value = test
+                    if op != "==" or ref & 0xFFFF0000 != SYSTEM or value != 1:
+                        raise ValueError(f"结局判定已变化 {script}@{pc:#x}")
+                    required.append(ref - SYSTEM)
+            # All failed tests skip the final System flag write. The opening
+            # script reads that same flag and sets the playthrough-local one.
+            op, system, value = self.trees[start][restore][0]
+            local_pc = next(pc for pc, _, _ in instructions(self.blocks[start]) if pc > restore)
+            command, local, enabled = struct.unpack_from("<BIB", self.blocks[start], local_pc)
+            if (op != "==" or value != 1 or system & 0xFFFF0000 != SYSTEM
+                    or any(self.trees[script][pc][1] != skip for pc in pcs)
+                    or struct.unpack_from("<BIB", self.blocks[script], skip-6) != (0x12, system, 1)
+                    or command != 0x12 or enabled != 1 or local & 0xFFFF0000 != LOCAL):
+                raise ValueError(f"周目解锁条件已变化 {script} / {start}")
+            result[key] = dict(required=required, system=system-SYSTEM, local=local-LOCAL)
+        return result
+
+    def trial_rules(self, nodes):
+        """Project only the forward checks needed by the file:// page."""
+        fields = [PRM+i for i in (2, 3, 4, 5, 6, 28)] + [LOCAL+29]
+        fields += [LOCAL+i for i in range(22, 27)] + [TEMP+i for i in range(10, 16)]
+
+        def expr(t):
+            if isinstance(t, int):
+                return ["r", fields.index(t)] if t >= 0x80000000 else t
+            return [t[0], expr(t[1]), expr(t[2])]
+
+        steps = {}
+        for pc, (tree, yes, no) in self.ranking.items():
+            if tree is None:
+                yes = [[op, fields.index(ref), v] for op, ref, v in yes]
+            steps[pc] = [None if tree is None else expr(tree), yes, no]
+
+        def threshold(script, pc, index):
+            op, field, limit = self.trees[script][pc][0]
+            if op != ">=" or field != PRM + index:
+                raise ValueError(f"计分条件已变化 {script}@{pc:#x}")
+            return limit
+
+        entry = [threshold(SECOND_ROUTE, pc, 258+i) for i, pc in enumerate(SECOND_PCS)]
+        endings = [threshold(THIRD_ROUTE, pc, i) for pc, i in zip(THIRD_PCS, (523, 522))]
+        sides = {}
+        for node in nodes:
+            if not node["map"]:
+                continue
+            script = node["id"].split("#")[0]
+            [(counter, limit)] = {(field-PRM, limit) for (op, field, limit), _ in self.trees[script].values()
+                                  if op == "<" and field in (PRM+24, PRM+25, PRM+282)}
+            sides[node["id"]] = [counter, limit]
+        return dict(rankStart=next(iter(steps)), rank=steps, entry=entry, endings=endings, sides=sides,
+                    unlocks=self.unlock_rules())
 
     def checks(self, path, row):
         """Only report the active title's local predicates, never future outcomes."""
@@ -226,9 +305,9 @@ class ScriptConditions:
             return ok
 
         if path.startswith("1st/"):
-            rank = "1st/day04_mp1"
+            rank = RANK
             trace = []
-            candidates = map_candidates(self.blocks[rank], self.trees[rank], row, trace)
+            candidates = map_candidates(self.ranking, row, trace)
             for i, flag in enumerate(candidates):
                 why, steps = rank_reason(i, flag, row, trace, self.trees[rank])
                 pc = (0x665, 0x3EE, 0x691, 0x60D, 0x639)[i]
@@ -261,8 +340,8 @@ class ScriptConditions:
                       f"{formula(tests[hits.index(True)][1])} 已等于 2，可按角色分流")
             progress_rules = "\n".join(f"@{pc:#x} {formula(test)}" for pc, test in zip(offsets, tests))
             sentinel = formula(self.trees[route][0x321][0])
-            ref = U32.unpack_from(self.blocks[route], 0x385)[0]
-            for code, dest in sorted(cases(self.blocks[route], 0x384)):
+            ref, routes, _ = parse_switch(self.blocks[route], 0x384)
+            for code, dest in sorted(routes.items()):
                 matches = evaluate(("==", ref, code), row)
                 key = f"route{code-1}"
                 add(key, CAST[code-1] + "个人线", conjunction(matches, ready),
@@ -273,9 +352,9 @@ class ScriptConditions:
                 out[key]["why"] = f"{reading(progress, row)} · {reading(ref, row)}（需 {code}）\n{needed}"
         elif path.startswith("2nd/"):
             test("maria", "或守线入口", "2nd/008_00_00", 0x10F3)
-            route = "2nd/024_03_00"
+            route = SECOND_ROUTE
             remaining = True
-            for i, pc in enumerate((0x4A5, 0x4DA, 0x50F, 0x544, 0x579, 0x5AE, 0x5E3)):
+            for i, pc in enumerate(SECOND_PCS):
                 key = f"route{i}"
                 ok = test(key, CAST[i] + "入线", route, pc)
                 if i:
@@ -301,9 +380,9 @@ class ScriptConditions:
                             None if side is None else side == (n == 0),
                             f"0x8200[276] == {1-n}", "2nd/606_14_50", [SYSTEM + 276])
         elif path.startswith("3rd/"):
-            route = "3rd/904_03_02"
+            route = THIRD_ROUTE
             # Only the second answer enters this chain. FileJump exits immediately.
-            b, a = (self.trees[route][pc][0] for pc in (0x1352, 0x1379))
+            b, a = (self.trees[route][pc][0] for pc in THIRD_PCS)
             first, second = evaluate(b, row), evaluate(a, row)
             for i, (title, ok, rule) in enumerate((
                 ("鞠奈", first, formula(b)),

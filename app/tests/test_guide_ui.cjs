@@ -52,9 +52,14 @@ async function checkSpoiler(page){
   }
   await page.click('#overview');
   assert.equal(await page.locator('.flowbox.risk,[title*="含独立 BE"]').count(),0);
+  await page.keyboard.press('Escape');
+  assert(await page.isHidden('#overviewDialog'));
   await page.evaluate(()=>marks.clear());
   await toggle.uncheck();
-  assert(await page.locator('.flowbox.risk').count()>0);
+  await page.click('#overview');
+  assert(await page.locator('#overviewWorld .flowbox.risk').count()>0);
+  await page.mouse.click(6,6);
+  assert(await page.isHidden('#overviewDialog'));
   await page.reload();
   assert(!await toggle.isChecked());
   assert(await page.isVisible('#riskLegend'));
@@ -70,10 +75,15 @@ async function checkSpoiler(page){
 }
 
 async function checkGuideNavigation(page,records){
+  assert.equal(await page.locator('#levels,#expanded').count(),0);
+  assert.equal(await page.innerText('.zoomset #overview'),'总览');
+  assert(await page.locator('#world .inlinebox').count()>0);
   const originalCount=records.length;
   while(records.length<24)records.push(save(records.length+1));
+  records.at(-1).flags_8100=Array(164).fill(0);
   await page.evaluate(()=>refreshLocations());
   const centered=async expected=>{
+    await page.waitForFunction(()=>!world.getAnimations().length);
     const result=await page.evaluate(()=>{
       const r=world.querySelector('.chosen').getBoundingClientRect(),s=stage.getBoundingClientRect();
       return [zoom,Math.round(r.left+r.width/2-s.left-s.width/2),Math.round(r.top+r.height/2-s.top-s.height/2)]
@@ -108,10 +118,50 @@ async function checkGuideNavigation(page,records){
     const large=await page.evaluate(()=>{scaleBy(1.5/zoom);return zoom});
     await page.click('#world .chosen .in-head');
     await centered(large);
+    const chartState=()=>page.evaluate(()=>[current,zoom,dx,dy,statusSnapshot().sheet.lastElementChild.textContent]);
+    const before=await chartState();
     await page.click('#overview');
-    const overview=await page.evaluate(()=>zoom);
-    await page.locator('#toc button.current').click();
-    await centered(overview);
+    assert(await page.isVisible('#overviewDialog[open]'));
+    const overview=await page.evaluate(()=>{
+      const dialog=overviewDialog.getBoundingClientRect(),frame=overviewStage.getBoundingClientRect();
+      const boxes=overviewPlan.items.filter(p=>p.el.matches('.flowbox,.date'));
+      const fits=boxes.every(p=>{
+        const b=p.el.getBoundingClientRect();
+        return p.el.matches('button')&&b.top>=frame.top&&b.bottom<=frame.bottom&&b.left>=frame.left&&b.right<=frame.right
+      });
+      const common=boxes.find(p=>p.title.startsWith('6/26 · 地图 2 后')).el;
+      const css=getComputedStyle(common);
+      const locked=boxes.filter(p=>p.who==='凛祢'&&(p.placeMaps||p.kind==='special'));
+      return {
+        fits:fits&&dialog.left>0&&dialog.top>0&&dialog.right<innerWidth&&dialog.bottom<innerHeight,
+        stone:css.backgroundColor===getComputedStyle(boxes.find(p=>p.title==='加油后汇合').el).backgroundColor&&
+          css.borderStyle==='solid'&&common.clientWidth>common.firstElementChild.offsetWidth,
+        locks:locked.map(p=>p.el.classList.contains('ruledout')&&getComputedStyle(p.el).borderTopStyle==='solid'),
+        cheer:boxes.find(p=>p.ids.includes('1st/day02_RINNE0#scene')).el.classList.contains('ruledout'),
+        unlocked:locked.every(p=>!cardRoundLock(p,Array(30).fill(1))),
+        intact:plan.detail&&plan.root===world&&overviewPlan.root!==world
+      }
+    });
+    assert.deepEqual(overview,{fits:true,stone:true,locks:Array(5).fill(true),cheer:false,unlocked:true,intact:true});
+    await page.click('#overviewDialog form button');
+    assert.deepEqual(await chartState(),before);
+    await page.click('#overview');
+    await page.locator('#overviewWorld .role').filter({hasText:'楼梯平台 / 天宫塔'}).click();
+    assert(await page.isHidden('#overviewDialog'));
+    await page.waitForFunction(()=>!world.classList.contains('live-pan'));
+    assert.deepEqual(await page.evaluate(()=>[current,plan.chosen.who,plan.chosen.sub]),['1st/day02_mp1#0','凛祢','楼梯平台']);
+    await centered(large);
+    await page.click('#overview');
+    await page.locator('#overviewWorld .date').filter({hasText:'6 / 28'}).click();
+    await page.waitForFunction(()=>!world.classList.contains('live-pan'));
+    assert(await page.evaluate(()=>current===firstMap(3,1)&&plan.chosen.el.matches('.mapbox.chosen')));
+    await centered(large);
+    // Some dates also have a matching non-interactive label on the detailed chart.
+    await page.click('#overview');
+    await page.locator('#overviewWorld .date').filter({hasText:'路线选择'}).press('Enter');
+    await page.waitForFunction(()=>!world.classList.contains('live-pan'));
+    assert(await page.evaluate(()=>current===id1('day04_03')&&plan.chosen.el.matches('.flowbox.chosen')));
+    await centered(large);
 
     await page.click('#saveList');
     const fixed=await page.evaluate(()=>{
@@ -224,20 +274,21 @@ async function checkEvidence(page,records){
   });
   assert.deepEqual(ambiguous.keys,['1st/day01_mp2#0:1']);
   assert.equal(ambiguous.paths,2);
-  // Missing location fields also admit 135 orders of prior side visits,
+  // Missing location fields also admit 75 orders of prior side visits,
   // but never turn an optional side visit into selected evidence.
-  assert.equal(ambiguous.unknown,270);
+  assert.equal(ambiguous.unknown,150);
   assert.deepEqual(ambiguous.unknownKeys,ambiguous.keys);
   assert(ambiguous.amb.includes('1st/day01_mp1#0'));
   assert(ambiguous.amb.includes('1st/day01_YOSHINO2#0'));
   const returnToMap=await page.evaluate(()=>{
     const row={script:'1st/day01_mp1',nodeId:'1st/day01_mp1#0',
-      flags_8100:Array.from({length:513},(_,i)=>Number([8,10,11,15,27].includes(i))),
-      prm:{...Object.fromEntries(data.transitionDag.prmFields.map(i=>[i,0])),10:1,11:13,12:1,24:3}};
+      flags_8100:Array.from({length:513},(_,i)=>Number([8,10,11,27].includes(i))),
+      prm:{...Object.fromEntries(data.transitionDag.prmFields.map(i=>[i,0])),10:1,11:13,12:1,24:2}};
     const result=inferChoices(row);
-    return [result.inference.paths,[...result.keys()].sort()]
+    row.flags_8100[15]=1;row.prm[24]=3;
+    return [result.inference.paths,[...result.keys()].sort(),inferChoices(row).inference.paths]
   });
-  assert.deepEqual(returnToMap,[2,[4,5,6].map(i=>'1st/day01_mp1#0:'+i)]);
+  assert.deepEqual(returnToMap,[1,[4,6].map(i=>'1st/day01_mp1#0:'+i),0]);
   // Identical local scores on either side of the zero-point Touka answer.
   // Only the later Mes proves B. Shared history cannot move this boundary.
   const stops=await page.evaluate(()=>{
@@ -430,8 +481,8 @@ async function checkEvidence(page,records){
       day403:[reason([8,16],'1st/day04_03#0',2),reason([8,16],'1st/day04_03#0',0)]
     }
   });
-  assert.deepEqual(locks.first,['首轮尚未开放','需先集齐五人好结局和 FLAG']);
-  assert.deepEqual(locks.second,['','需先集齐五人好结局和 FLAG']);
+  assert.deepEqual(locks.first,['首轮尚未开放','五人 FLAG END 后重开']);
+  assert.deepEqual(locks.second,['','五人 FLAG END 后重开']);
   assert.deepEqual(locks.third,['','']);
   assert.deepEqual(locks.day403,['首轮尚未开放','']);
   assert.deepEqual(await evidence('1st/day03_01a',{16:2},[2]),[]);
@@ -505,6 +556,12 @@ async function checkEvidence(page,records){
   await page.evaluate(()=>{tocAllMode='auto';renderList()});
   await page.selectOption('#trialBase','2');
   assert.equal(await page.innerText('#restart'),'复原到基线');
+  const baseRun=await page.evaluate(()=>runSnapshot());
+  await page.click('#overview');
+  assert.equal(await page.locator('#overviewWorld .trial-origin').count(),1);
+  assert.equal(await page.locator('#overviewWorld .save-position').count(),0);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await page.evaluate(()=>runSnapshot()),baseRun);
   const state=()=>page.evaluate(()=>[firstState().points['十香'],firstState().points['折纸'],firstState().complete]);
   const choice=page.locator('.trial-origin .pick').first();
   assert.deepEqual(await state(),[3,0,2]);
@@ -584,7 +641,7 @@ async function checkEvidence(page,records){
     const personal=secondState().endings['十香'].total;
     answers.delete(id2('601_14_01'));setBase(2,null);
     const endings=[];
-    for(const [a,b] of [[1,3],[2,3],[2,4]]){
+    for(const [a,b] of [[0,2],[1,2],[1,3]]){
       start(id3('904_02_01'),{522:a,523:b});
       answers.set(id3('904_02_01'),1);
       endings.push([...thirdState().goals])
@@ -714,8 +771,8 @@ async function checkHistory(page,records){
   await refresh(59);
   assert.doesNotMatch(await page.locator('#toc').innerText(),/教学楼后/);
   await page.click('#overview');
-  assert.doesNotMatch(await page.locator('#world').innerText(),/教学楼后|给折纸加油后/);
-  await page.click('#expanded');
+  assert.doesNotMatch(await page.locator('#overviewWorld').innerText(),/教学楼后|给折纸加油后/);
+  await page.keyboard.press('Escape');
   const replay=await page.evaluate(()=>{
     const original=exportedPositions;
     applyLocations([{...activeSave(),script:'1st/day04_ORIGAMI1',nodeId:'1st/day04_ORIGAMI1#0',prm:{10:5}}]);
@@ -770,6 +827,130 @@ async function checkHistory(page,records){
     ['2nd/010_02_99#0:6','2nd/502_01_02#0:0'],['3rd/901_03_00#0:0'],
     ['1st/day03_ORIGAMI1#0:0','1st/day03_mp1#0:3']
   ])
+}
+
+async function checkThresholds(page){
+  const result=await page.evaluate(()=>{
+    const row={script:'1st/day04_mp1',prm:{2:0,3:0,4:0,5:0,6:7,10:4,28:0},
+      flags_8100:Array(40).fill(0),checks:Object.fromEntries(firstCast.map((name,i)=>
+        ['rank'+i,{name,rule:'Prm[2] >= 0',ok:i!==4}]))};
+    row.flags_8100[29]=1;
+    const ranks=()=>Object.values(displayChecks(row)).map(c=>c.ok);
+    const kotori=ranks();
+    row.flags_8100[23]=row.flags_8100[24]=row.flags_8100[26]=1;
+    const saved=ranks();
+    const old={script:'3rd/904_03_05',prm:{522:1,523:3},
+      checks:{end0:{rule:'最终选 B 后，Prm[523] > 3',ok:false}}};
+    const oldEnd=displayChecks(old).end0;
+    const id=firstMap(1,1),map=lookup.get(id);
+    sidePicks.add(id+':4');sidePicks.add(id+':5');
+    const limit=[!!sideLimitReason(map,id+':6'),!!sideLimitReason(map,id+':4')];
+    sidePicks.clear();
+    const base=id2('606_11_50');
+    const prm=Object.fromEntries(baseParams[2].map(i=>[i,0]));
+    setBase(2,baseSnapshot({script:base.split('#')[0],nodeId:base,slot:1,
+      saved_at:'2026-01-01',prm:{...prm,263:2}},2));
+    const twins=[];
+    for(const i of [0,1]){
+      answers.set(base,0);answers.set(id2('606_13_50'),i);
+      const last=i?id2('606_13_23'):id2('606_13_50',1);
+      for(const j of [0,1]){
+        answers.set(last,j);
+        const run=secondState();
+        twins.push([!!run.blocked['八舞'],run.endings['八舞'].result])
+      }
+      answers.delete(last)
+    }
+    answers.clear();setBase(2,null);
+    return {kotori,saved,oldEnd:oldEnd.ok,untouched:!old.checks.end0.ok&&row.checks.rank4.ok===false,
+      limit,twins,priority:secondRoute([2,2,0,0,0,0,0]),limits:endingMenus.map(a=>a[0].endingThreshold)}
+  });
+  assert.deepEqual(result,{kotori:[true,true,false,false,true],saved:[false,true,true,false,true],
+    oldEnd:true,untouched:true,limit:[true,false],priority:0,limits:[3,3,2,3,3,2,3],
+    twins:[[false,'好结局'],[false,'普通'],[false,'好结局'],[false,'普通']]})
+}
+
+async function checkUnlocks(page){
+  const result=await page.evaluate(()=>{
+    const flags=(...bits)=>Array.from({length:636},(_,i)=>Number(bits.includes(i)));
+    const old={script:'1st/day02_mp2',flags_8200:flags(1,2,3,4,5,6),flags_8100:flags(29),
+      prm:{10:2},checks:{rinne:{ok:false,flags_8100:[32,33]}}};
+    const first=displayChecks(old).rinne;
+    const next={...old,flags_8100:flags(28,29,32,33),prm:{10:3},checks:{rinne:{ok:true}}};
+    const evening=['day03_01b','day03_RINNE1'].map(s=>grade(displayChecks({...next,script:'1st/'+s}).rinne));
+    const maria=id2('608_11_21'),start=id2('001_00_00');
+    const second={script:'2nd/001_00_00',nodeId:start,slot:1,saved_at:'2026-01-01',
+      prm:Object.fromEntries(baseParams[2].map(i=>[i,0])),flags_8200:flags(257,258,259,260,262,263,265,274),
+      flags_8100:flags(),checks:{maria:{ok:false}}};
+    const missing=displayChecks(second).maria.prerequisite;
+    const locks=[];
+    for(const local of [0,1]){
+      const row={...second,flags_8200:flags(257,258,259,260,262,263,264,265,277),flags_8100:local?flags(303):flags()};
+      const base=baseSnapshot(row,2);
+      setBase(2,base);
+      locks.push([!!invalidChoice(maria,0),base.flags_8100[303],!!base.flags_8200,inferChoices(row).size])
+    }
+    answers.set(maria,1);
+    const late=id2('609_12_21',3);
+    const changeable=!invalidChoice(maria,0)&&!!invalidChoice(id2('608_16_21'),0)&&!!invalidChoice(late,0);
+    answers.delete(maria);
+    const chapters=[maria,id2('608_16_21'),late].map(nodeId=>{
+      const row={...second,nodeId,script:nodeId.split('#')[0],lineOffset:0x2ce,flags_8100:flags(303)};
+      setBase(2,baseSnapshot(row,2));
+      return [data.roundGates[nodeId],!!secondState().blocked['十香'],displayChecks(row).maria.why]
+    });
+    setBase(2,null);
+    const prev=round;round=2;
+    const run=()=>{
+      const state=firstState();
+      return [!!invalidChoice(firstMap(2,1),9,state),!!invalidChoice(id1('day03_RINNE1'),1,state)]
+    };
+    answers.set(firstMap(1,1),1);
+    const trial=[run()];
+    answers.set(firstMap(1,1),8);answers.set(firstMap(2,1),9);
+    for(const i of [8,0,6]){answers.set(firstMap(2,2),i);trial.push(run())}
+    answers.clear();round=prev;
+    return {pending:first.pending,why:first.prerequisite,evening,missing,locks,changeable,chapters,trial}
+  });
+  assert.equal(result.pending,'后续阶段');
+  assert.match(result.why,/全局收集 5\/5/);
+  assert.match(result.why,/全局已解锁，此档未开放/);
+  assert.deepEqual(result.evening,['unmet','met']);
+  assert.match(result.missing,/全局收集 7\/8，还缺夕弦/);
+  assert.deepEqual(result.locks,[[true,0,false,0],[false,1,false,0]]);
+  assert(result.changeable);
+  assert.deepEqual(result.chapters,[[[303],false,'本轮已到达鞠亚线入口。'],
+    [[303],true,'本轮已进入鞠亚线。'],[[303],true,'本轮已进入鞠亚线。']]);
+  assert.deepEqual(result.trial,[[true,true],[false,true],[false,false],[false,false]])
+}
+
+async function checkSideNames(page){
+  for(const [game,count,example,name] of [[2,32,'车站前 · 亚衣她们','美纪惠'],[3,8,'高台 · 殿町','真那']]){
+    await page.locator('#games button').nth(game-1).click();
+    const sides=await page.evaluate(()=>[...world.querySelectorAll('.mapbox .pick')].filter(b=>
+      b.querySelector('.effect.side')).map(b=>{
+      const item=lookup.get(b.dataset.node).items[b.dataset.option],word=b.querySelector('.word');
+      return [word.textContent,item.text,word.scrollWidth<=word.clientWidth+1,b.getAttribute('aria-label')]
+    }));
+    assert.equal(sides.length,count);
+    assert(sides.some(([text])=>text===example));
+    for(const [text,raw,fits,aria] of sides){
+      assert(!raw.includes(' · ')&&text.startsWith(raw+' · ')&&aria.includes(text),text);
+      assert(fits,'map word overlaps badge '+text)
+    }
+    await page.fill('#query',name);
+    assert(await page.locator('#toc .toc-title').count()>0);
+    await page.check('#spoiler');
+    assert.equal(await page.locator('#toc .toc-title').count(),0);
+    assert.equal(await page.locator('.mapbox .pick[aria-label*="'+name+'"]').count(),0);
+    await page.uncheck('#spoiler');await page.fill('#query','');
+    await page.click('#overview');
+    await page.locator('#overviewWorld .flowbox').filter({hasText:game===2?'八舞线':'鞠亚与凛祢'}).click();
+    await page.waitForFunction(()=>!world.classList.contains('live-pan'));
+    assert(await page.isHidden('#overviewDialog'));
+    assert.equal(await page.evaluate(()=>plan.chosen.title),game===2?'八舞线':'鞠亚与凛祢')
+  }
+  await page.locator('#games button').first().click()
 }
 
 async function checkStages(page){
@@ -939,6 +1120,9 @@ async function main(){
     await checkDirectory(page,records);
     await checkEvidence(page,records);
     await checkHistory(page,records);
+    await checkThresholds(page);
+    await checkUnlocks(page);
+    await checkSideNames(page);
     await checkStages(page);
     await checkDayThree(page,records);
     assert.equal(await page.locator('#detail,#inspect,#copyPanel,.tocpanel .trial,.bookmark').count(),0);
@@ -947,7 +1131,8 @@ async function main(){
     await note.fill('选项前');
     await page.click('#overview');
     await selected(1);
-    await page.click('#expanded');
+    assert.equal(await page.getAttribute('#overviewWorld .save-position','data-slot'),'1');
+    await page.keyboard.press('Escape');
     await page.selectOption('#statusSlot','2');
     assert.equal(await note.inputValue(),'');
     await note.fill('另一份档案');

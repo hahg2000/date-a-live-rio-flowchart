@@ -33,7 +33,7 @@ function switchView(){
   document.title=trial?'约战 · 路线推演':'约战 · 分支手册';
   $('modeLabel').textContent=trial?'独立推演':portable?'离线手册':'本地手册 · 存档只读';
   renderStatus();
-  plan=null;full=true;
+  plan=null;
   render();
   if(currentView||current!==initial)locate(true);
   currentView=view;

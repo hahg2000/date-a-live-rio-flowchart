@@ -57,7 +57,26 @@ def instructions(block):
         pos += size
 
 
-OPERATORS = ("==", "!=", "<=", "<", ">=", ">", "&&", "||")
+# PC CHN v7 if evaluator (jump table 0x4827CC). Cases 2..5 return
+# false on jge, jg, jle, jl respectively, comparing left against right.
+OPERATORS = ("==", "!=", "<", "<=", ">", ">=", "&&", "||")
+
+
+def parse_switch(block, pc):
+    """PC CHN 0x1E (0x484660). First match wins, the high bit makes
+    the last row unconditional. Without it a miss falls through."""
+    ref, count = struct.unpack_from("<IH", block, pc + 1)
+    default = bool(count & 0x8000)
+    size = count & 0x7FF if default else count
+    fallback = pc + 7 + size * 8
+    cases = {}
+    for i in range(size):
+        key, target = struct.unpack_from("<iI", block, pc + 7 + i * 8)
+        if default and i == size - 1:
+            fallback = target
+        else:
+            cases.setdefault(key, target)
+    return ref, cases, fallback
 
 
 def iter_refs(tree):

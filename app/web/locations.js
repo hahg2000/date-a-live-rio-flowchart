@@ -33,12 +33,12 @@ function focusLocation(r,keepPin=false){
 }
 
 // A single position marker follows the selected version, even for shared nodes.
-function markCurrentSave(){
-  world.querySelectorAll('.save-position').forEach(e=>e.remove());
-  world.querySelectorAll('.current-save').forEach(e=>e.classList.remove('current-save'));
+function markCurrentSave(graph){
+  graph.root.querySelectorAll('.save-position').forEach(e=>e.remove());
+  graph.root.querySelectorAll('.current-save').forEach(e=>e.classList.remove('current-save'));
   const r=activeSave();
   if(!isLocated(r))return;
-  const p=positionOf(r.nodeId);
+  const p=positionOf(r.nodeId,graph);
   if(!p?.el)return;
   p.el.classList.add('current-save');
   if(r.live){
@@ -91,7 +91,7 @@ function applyLocations(records,warning=''){
     isLocated(row)&&saveGame(row)===selected().game&&!document.querySelector('dialog[open]');
   renderStatus();
   if(center){
-    current=row.nodeId;full=true;$('actor').value='';
+    current=row.nodeId;$('actor').value='';
     if(plan)plan.chosen=null;
     render({keepZoom:!first});
     if(!first)autoView=false;

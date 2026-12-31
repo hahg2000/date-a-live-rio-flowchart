@@ -167,7 +167,7 @@
 .cp-badge{display:inline-flex;align-items:center;gap:var(--s2);font:700 12px/1.45 "Microsoft YaHei UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--cp-ink);background:var(--cp-bg);border:1px solid var(--cp-edge);border-radius:var(--r7);padding:var(--s1) var(--s6);white-space:nowrap;cursor:pointer}
 .cp-badge:hover{background:var(--cp-hover);border-color:var(--cp-hover-edge)}
 .in-head .cp-badge{flex:none;margin-left:auto;padding:var(--s1) var(--s5);font-size:12px}
-.flowbox>.cp-badge.summary-cp{position:absolute;transform:translateX(-100%);z-index:4;font-size:11px;padding:0 var(--s5);box-shadow:0 1px 4px var(--cp-shadow)}
+.atlas>.cp-badge.summary-cp{position:absolute;transform:translateX(-100%);z-index:4;font-size:11px;padding:0 var(--s5);box-shadow:0 1px 4px var(--cp-shadow)}
 #checkpointDialog{width:min(460px,93vw);max-height:88dvh;padding-bottom:var(--s22)}
 #checkpointSub{margin:var(--s4) 0 var(--s12)}
 #checkpointRows{display:grid;gap:var(--s8)}

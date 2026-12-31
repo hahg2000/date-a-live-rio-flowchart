@@ -47,29 +47,75 @@ function firstStages(r,s,pc){
   // passage after them. Prm[14] starts at 99 when the tests begin.
   const route=day>5||day===5&&(/^day05_(03|[a-z]+3)$/.test(s)||
     s==='day05_02'&&(pc==null?!!r.prm?.[14]:pc>=0x21d));
-  return {rank,with:withMenu,date,route,rinne:rinne||day>=3||s==='day02_rinne3'&&pc>=0x7ad,
+  return {rank,with:withMenu,date,route,rinne:rinne||day>=3||/^day0[3-7]_/.test(s)||s==='day02_rinne3'&&pc>=0x7ad,
     special:rinne}
+}
+
+// Only report collection progress from shared flags. They cannot promote
+// an older slot to a new round or establish a choice in that slot.
+function unlockDetail(key,r){
+  const info=unlockInfo[key],{required,system,local}=trialRules.unlocks[key];
+  const history=r.flags_8200, gate=r.flags_8100?.[local];
+  const lines=[info.goal];
+  if(required.every(i=>history?.[i]!=null)){
+    const missing=info.cast.filter((_,i)=>history[required[i]]!==1);
+    lines.push('全局收集 '+(required.length-missing.length)+'/'+required.length+
+      (missing.length?'，还缺'+missing.join('、'):'，已集齐'))
+  }
+  lines.push('全局 0x8200['+system+'] = '+(history?.[system]??'未知')+' · 本轮 0x8100['+local+'] = '+(gate??'未知'));
+  if(history?.[system]===1&&gate===0)lines.push('全局已解锁，此档未开放。请重新开始游戏。');
+  return lines.join('\n')
 }
 
 function displayChecks(r){
   if(!r?.checks)return {};
-  const game=saveGame(r), s=scriptPath(r.script).slice(4);
+  const game=saveGame(r), path=scriptPath(r.script), s=path.slice(4);
   const pc=r.lineOffset==null?null:Number(r.lineOffset);
   const stages=game===1?firstStages(r,s,pc):null;
   const prm=r.prm||{}, flags=r.flags_8100||[];
+  // Snapshots exported before the PC comparison fix carry old computed
+  // results. Re-evaluate those rows locally without changing the feed.
+  const oldRank=game===1&&r.checks.rank0?.rule?.includes('Prm[2] >= 0')
+    ?rankCandidates(firstCast.map((_,i)=>prm[2+i]),flags[29],prm[28]):null;
+  const oldSecond=game===2&&r.checks.route0?.rule?.includes('Prm[258] > 2');
+  const oldThird=game===3&&r.checks.end0?.rule?.includes('Prm[523] > 3');
   const result={};
   for(const [key,raw] of Object.entries(r.checks)){
     const c=result[key]={...raw};
     const stage=key.replace(/\d+$/,''), i=Number(key.slice(stage.length));
     if(flags[0]===1){c.pending='回想模式';continue}
+    if(unlockInfo[key])c.prerequisite=unlockDetail(key,r);
     if(game===1){
+      if(stage==='rank'){
+        if(oldRank){
+          c.ok=oldRank[i];
+          c.rule='Prm['+(i+2)+'] > 0 才参加比分，空缺按 Prm[28] 补位。';
+          c.why=firstCast[i]+' '+paramValue(i+2,prm[i+2])+' 分，已按当前剧本条件重新计算。'
+        }
+        if(stages.rank&&!stages.special&&flags.slice(22,27).includes(1)&&flags[22+i]!=null){
+          c.ok=flags[22+i]===1;
+          c.why='本轮候选 0x8100['+(22+i)+'] = '+flags[22+i]+'。\n比分复算 · '+c.why
+        }
+      }
       if(stages.special&&stage!=='rinne')c.pending='其他路线';
       else if(!stages[stage])c.pending='后续阶段';
       const missing=[];
+      if(stage==='rinne'){
+        // The raw check is just the final if inside RINNE3. A different
+        // evening visit can bypass it even with both local events present.
+        c.prerequisite+='\n1st/day02_02 @ 0x91 · 晚间分流需 Prm[8] = 6 · 凛祢';
+        if(stages.special){
+          c.passed=true;
+          c.why='本轮已进入凛祢线。'
+        }else if(stages.rinne&&s!=='day02_rinne3'){
+          c.ok=false;
+          c.why='本轮已走过 6/27 晚间分流，未进入凛祢线。'
+        }else if(flags[28]===0)c.ok=false;
+      }
       if(stage==='date'||stage==='with'||stage==='rinne'){
         for(const bit of c.flags_8100||[]){
           if(flags[bit]!==0)continue;
-          const name=({29:'五人候选',32:'凛祢首日事件',33:'凛祢次日事件'})[bit]||firstCast[bit-22]+'候选';
+          const name=({28:'凛祢开放',29:'五人候选',32:'凛祢首日事件',33:'凛祢次日事件'})[bit]||firstCast[bit-22]+'候选';
           missing.push(name+'旗标 0x8100['+bit+'] 需为 1，当前为 0')
         }
       }
@@ -98,18 +144,47 @@ function displayChecks(r){
         if(stage==='route')c.why+='\n'+firstCast[i]+'进度 Prm['+(17+i)+'] = '+(prm[17+i]??'未知')+' · Prm[8] = '+paramValue(8,prm[8])
       }
     }else if(game===2){
-      const route=s.match(/^60([1-7])_(\d\d)_/);
+      if(oldSecond&&stage!=='maria'){
+        if(stage==='route'||stage==='fail'){
+          const scores=secondCast.map((_,j)=>prm[258+j]);
+          const first=secondRoute(scores);
+          c.ok=scores.every(Number.isInteger)?first===(stage==='fail'?-1:i):null;
+          if(stage==='route')c.rule='Prm['+(258+i)+'] >= '+trialRules.entry[i]+(i?'，且此前角色均未命中':'')
+        }else{
+          const actor=stage==='twin'?5:i,limit=endingMenus[actor][0].endingThreshold;
+          const score=prm[266+actor],good=score>=limit;
+          if(stage==='twin')c.name=score==null?['耶俱矢','夕弦'][i]:['耶俱矢','夕弦'][i]+(good?'好结局':'普通结局');
+          else{
+            c.ok=score==null?null:stage==='good'?good:!good;
+            c.rule=(stage==='normal'?'不满足 ':'')+'Prm['+(266+actor)+'] >= '+limit
+          }
+        }
+      }
+      const route=s.match(/^60([1-7])_(\d\d)_/), maria=mariaStage(path);
       if(stage==='maria'){
-        if(/^00[1-8]_/.test(s)&&!(s==='008_00_00'&&pc>=0x10f3))c.pending='后续阶段'
-      }else if(stage==='route'||stage==='fail'){
+        c.name='或守鞠亚线入口';
+        const skip=s==='001_00_00'&&pc>=0x128&&pc<0x17d;
+        if(/^00[1-8]_/.test(s)&&!skip&&!(s==='008_00_00'&&pc>=0x10f3))c.pending='后续阶段';
+        if(skip)c.source='2nd/001_00_00 @ 0x128';
+        if(maria){
+          c.passed=true;
+          c.why=maria==='menu'?'本轮已到达鞠亚线入口。':'本轮已进入鞠亚线。'
+        }
+      }else if(maria==='route')c.pending='其他路线';
+      else if(stage==='route'||stage==='fail'){
         if(!route&&s!=='800_00_00'&&!(s==='024_03_00'&&pc>=0x4a5))c.pending='后续阶段'
       }else{
         const actor=stage==='twin'?6:i+1;
         if(route&&Number(route[1])!==actor)c.pending='其他路线';
         else if(!route||!/[89]$/.test(route[2]))c.pending='后续阶段'
       }
-    }else if(game===3&&!/^904_03_0[345]$/.test(s)&&!(s==='904_03_02'&&pc>=0x1352)){
-      c.pending=s==='904_03_01'?'其他路线':'后续阶段'
+    }else if(game===3){
+      if(oldThird&&stage==='end'){
+        c.ok=prm[522]==null||prm[523]==null?null:thirdEnding(prm[522],prm[523])===i;
+        c.rule=c.rule.replaceAll(' > ',' >= ')
+      }
+      if(!/^904_03_0[345]$/.test(s)&&!(s==='904_03_02'&&pc>=0x1352))
+        c.pending=s==='904_03_01'?'其他路线':'后续阶段'
     }
   }
   return result
@@ -312,7 +387,12 @@ function renderStatus(){
     const used=Object.values(r.checks||{}).flatMap(c=>c[key]||[]);
     const labels=key==='flags_8100'&&game===1?
       {22:'十香',23:'折纸',24:'四糸乃',25:'狂三',26:'琴里',29:'五人候选',32:'凛祢首日',33:'凛祢次日'}:{};
-    const primary=new Set([...active,...used,...Object.keys(labels).map(Number)]);
+    if(game===1||game===2){
+      const gate=game===1?trialRules.unlocks.rinne:trialRules.unlocks.maria;
+      const local=key==='flags_8100';
+      labels[local?gate.local:gate.system]=(game===1?'凛祢':'鞠亚')+(local?'开放':'解锁')
+    }
+    const primary=new Set([...active,...used,...Object.keys(labels).map(Number)].filter(i=>flags[i]!=null));
     const others=relevant.filter(i=>!primary.has(i)&&flags[i]===0);
     function bits(ids){
       const group=el('div','flag-bits');
@@ -346,6 +426,8 @@ function renderStatus(){
     for(const [id,check] of Object.entries(checks)){
       const item=fold(gates,check.name,id),mark=el('span','check-result '+grade(check),verdict(check));
       item.querySelector('summary').append(mark);
+      if(check.why)item.append(el('div','check-why',check.why));
+      if(check.prerequisite)item.append(el('div','rule prerequisite',check.prerequisite));
       item.append(el('div','rule',check.rule),el('small','',check.source))
     }
   }
@@ -364,8 +446,7 @@ function renderStatus(){
   if(editing){$('saveNote').focus({preventScroll:true});$('saveNote').setSelectionRange(...selection)}
 }
 
-function paintConditions(){
-  if(!plan)return;
+function paintConditions(plan){
   const row=activeSave();
   const checks=row&&plan.game===saveGame(row)?displayChecks(row):{};
   for(const p of plan.items){
@@ -381,7 +462,8 @@ function paintConditions(){
     if(p.check){
       const head=card.querySelector('.in-head')||card;
       if(p.originalTitle===undefined)p.originalTitle=head.title;
-      head.title=check?[p.originalTitle,checkHint(check)].filter(Boolean).join('\n'):p.originalTitle;
+      const info=unlockInfo[p.check];
+      head.title=[p.originalTitle,check?checkHint(check):info?.goal,!revealed&&info?.route].filter(Boolean).join('\n');
       if(check&&!check.pending)card.append(tag(check))
     }
     if(p.ids.includes(id1('day04_03'))&&checks){
@@ -415,7 +497,7 @@ $('saveStatus').addEventListener('keydown',e=>{if(e.key==='Escape')$('hideStatus
 window.DALFlow=Object.freeze({
   showLiveNode(nodeId){
     if(!lookup.has(nodeId)||document.querySelector('dialog[open]'))return false;
-    current=nodeId;full=true;onlyBooks=false;$('query').value='';$('actor').value='';
+    current=nodeId;onlyBooks=false;$('query').value='';$('actor').value='';
     render();locate(true);return true
   }
 });
