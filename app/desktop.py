@@ -14,7 +14,7 @@ from runtime_paths import FROZEN, ROOT, SETTINGS, ScriptUnavailable, read_script
 from story_index import PREVIEW_SCRIPT, publish, write_atomic
 
 
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 
 
 def serve(stack, server):

@@ -33,3 +33,9 @@
 **浏览、同步、实时跟随和推演预览只读游戏存档。** 确认生成、回溯或手动改参会覆盖中转槽 #017。存档助手的「恢复到原槽位」会覆盖对应原槽。两种操作都会先备份。
 
 [使用说明](docs/使用说明.txt) · [技术说明与测试](docs/technical.md) · [Actions 自动构建](docs/technical.md#github-actions-自动构建) · [存档反推验证](docs/early-inference.md) · [界面规范](docs/ui-spec.md)
+
+## 致谢
+
+- [DALTools](https://github.com/thesupersonic16/DALTools) 开源仓库：提供剧本指令格式与存档工具参考资料。
+- [Steam 社区中文攻略](https://steamcommunity.com/sharedfiles/filedetails/?id=1813148351)：结局与路线整理参考。
+- [小黑盒攻略](https://api.xiaoheihe.cn/v3/bbs/app/api/web/share?h_camp=link&h_src=YXBwX3NoYXJl&link_id=5640700a25ae&new_post_share_style_v2=1)：路线与选项参考。

@@ -1,4 +1,4 @@
-约战 · 分支手册  |  v1.0.2  |  Windows x64
+约战 · 分支手册  |  v1.0.3  |  Windows x64
 
 适用于 Steam 中文版 DATE A LIVE Rio Reincarnation。无需安装 Python。
 
